@@ -2110,6 +2110,82 @@ function populateDepSelect() {
   if (current && db.vehicles.some(v => v.id === current)) sel.value = current;
 }
 
+let depTousVehicules = false;
+
+// Regroupe les dépenses (entretiens) et les nettoyages pour le tableau
+function getLignesDepenses(veh) {
+  const lignes = (veh.entretiens || []).map(e => ({ genre: "entretien", veh, date: e.date || "", e }));
+  Object.keys(db.mensuel).forEach(key => {
+    if (key.slice(8) !== veh.id) return;
+    const total = Number(db.mensuel[key].nettoyage) || 0;
+    if (total <= 0) return;
+    const ym = key.slice(0, 7);
+    let details = db.mensuel[key].lavages || [];
+    let somme = details.reduce((a, l) => a + (Number(l.montant) || 0), 0);
+    // Si le total du mois a été réduit à la main, le détail n'est plus fiable
+    if (somme > total + 0.001) { details = []; somme = 0; }
+    details.forEach(l => lignes.push({ genre: "lavage", veh, key, id: l.id, date: l.date, montant: l.montant, desc: "Saisie rapide" }));
+    // Anciens lavages, saisie manuelle ou import : seul le total du mois est connu
+    if (total - somme > 0.001) lignes.push({ genre: "lavage", veh, key, id: "", date: ym, montant: total - somme, desc: "Total du mois (sans détail)" });
+  });
+  return lignes;
+}
+
+function delLavage(key, id) {
+  const m = db.mensuel[key];
+  if (!m || !confirm("Supprimer ce nettoyage ?")) return;
+  if (id) {
+    const l = (m.lavages || []).find(x => x.id === id);
+    if (!l) return;
+    m.nettoyage = Math.max(0, Math.round(((Number(m.nettoyage) || 0) - l.montant) * 100) / 100);
+    m.lavages = m.lavages.filter(x => x.id !== id);
+  } else {
+    // Retire la part sans détail et garde les lavages détaillés
+    const somme = (m.lavages || []).reduce((a, l) => a + (Number(l.montant) || 0), 0);
+    if (somme > (Number(m.nettoyage) || 0) + 0.001) m.lavages = [];
+    m.nettoyage = (m.lavages || []).reduce((a, l) => a + (Number(l.montant) || 0), 0);
+  }
+  saveDB();
+  markAllDirty();
+  renderActiveView();
+}
+
+function totalDepensesAffichees() {
+  const vehId = document.getElementById("depVehSelect").value;
+  const vehs = depTousVehicules ? db.vehicles : db.vehicles.filter(v => v.id === vehId);
+  return vehs.flatMap(getLignesDepenses).reduce((a, l) => a + (Number(l.genre === "lavage" ? l.montant : l.e.montant) || 0), 0);
+}
+
+function renderLigneDepense(l) {
+  const vid = escapeHTML(l.veh.id);
+  const colVeh = depTousVehicules ? `<td>${escapeHTML(l.veh.modele)} (${escapeHTML(l.veh.immat)})</td>` : "";
+  if (l.genre === "lavage") {
+    const dateTxt = l.date.split("-").reverse().join("/");
+    return `
+      <tr>
+        ${colVeh}
+        <td>${escapeHTML(dateTxt)}</td>
+        <td>🧽 Nettoyage / Lavage</td>
+        <td>${escapeHTML(l.desc)}</td>
+        <td>${fmtEur(l.montant)}</td>
+        <td><button class="btn btn-danger" style="padding:4px 8px; font-size:0.75rem;" data-action="del-lavage" data-key="${escapeHTML(l.key)}" data-lav-id="${escapeHTML(l.id)}">Suppr.</button></td>
+      </tr>`;
+  }
+  const e = l.e;
+  const eid = escapeHTML(e.id);
+  const attrs = `data-action="edit-entretien" data-veh-id="${vid}" data-ent-id="${eid}"`;
+  const style = "padding:4px; border:1px solid var(--border); border-radius:4px;";
+  return `
+    <tr>
+      ${colVeh}
+      <td><input type="date" value="${escapeHTML(e.date)}" ${attrs} data-field="date" style="${style}"></td>
+      <td><input type="text" value="${escapeHTML(e.type)}" ${attrs} data-field="type" style="${style} width:155px;"></td>
+      <td><input type="text" value="${escapeHTML(e.desc)}" ${attrs} data-field="desc" style="${style} width:100%;"></td>
+      <td><input class="cell-input" type="number" step="0.01" value="${e.montant}" ${attrs} data-field="montant"></td>
+      <td><button class="btn btn-danger" style="padding:4px 8px; font-size:0.75rem;" data-action="del-entretien" data-veh-id="${vid}" data-ent-id="${eid}">Suppr.</button></td>
+    </tr>`;
+}
+
 function renderDepenses() {
   const vehId = document.getElementById("depVehSelect").value;
   const veh = db.vehicles.find(v => v.id === vehId);
@@ -2203,22 +2279,15 @@ function renderDepenses() {
         <input type="number" id="entMontant" placeholder="Montant €" step="0.01" style="padding:8px; border:1px solid var(--border); border-radius:6px; width:120px;">
         <button class="btn btn-success" data-action="add-entretien" data-veh-id="${vid}">➕ Ajouter dépense</button>
       </div>
+      <label style="display:inline-flex; align-items:center; gap:8px; margin-bottom:10px; cursor:pointer;">
+        <input type="checkbox" id="depTousVeh" ${depTousVehicules ? "checked" : ""}> Afficher les dépenses de tous les véhicules
+      </label>
       <div class="table-wrap">
         <table>
-          <thead><tr><th>Date</th><th>Type d'Intervention</th><th>Garage / Description</th><th>Montant TTC (€)</th><th>Actions</th></tr></thead>
+          <thead><tr>${depTousVehicules ? "<th>Véhicule</th>" : ""}<th>Date</th><th>Type d'Intervention</th><th>Garage / Description</th><th>Montant TTC (€)</th><th>Actions</th></tr></thead>
           <tbody>
-            ${(veh.entretiens || []).map(e => {
-              const eid = escapeHTML(e.id);
-              return `
-                <tr>
-                  <td><input type="date" value="${escapeHTML(e.date)}" data-action="edit-entretien" data-veh-id="${vid}" data-ent-id="${eid}" data-field="date" style="padding:4px; border:1px solid var(--border); border-radius:4px;"></td>
-                  <td><input type="text" value="${escapeHTML(e.type)}" data-action="edit-entretien" data-veh-id="${vid}" data-ent-id="${eid}" data-field="type" style="padding:4px; border:1px solid var(--border); border-radius:4px; width:155px;"></td>
-                  <td><input type="text" value="${escapeHTML(e.desc)}" data-action="edit-entretien" data-veh-id="${vid}" data-ent-id="${eid}" data-field="desc" style="padding:4px; border:1px solid var(--border); border-radius:4px; width:100%;"></td>
-                  <td><input class="cell-input" type="number" step="0.01" value="${e.montant}" data-action="edit-entretien" data-veh-id="${vid}" data-ent-id="${eid}" data-field="montant"></td>
-                  <td><button class="btn btn-danger" style="padding:4px 8px; font-size:0.75rem;" data-action="del-entretien" data-veh-id="${vid}" data-ent-id="${eid}">Suppr.</button></td>
-                </tr>
-              `;
-            }).join("")}
+            ${(depTousVehicules ? db.vehicles : [veh]).flatMap(getLignesDepenses).sort((x, y) => y.date.localeCompare(x.date)).map(renderLigneDepense).join("")}
+            <tr class="total-row"><td colspan="${depTousVehicules ? 4 : 3}">TOTAL (toutes dates)</td><td id="depTotal">${fmtEur(totalDepensesAffichees())}</td><td></td></tr>
           </tbody>
         </table>
       </div>
@@ -2301,6 +2370,8 @@ function editEntretien(vehId, entId, field, val) {
   dirtyTabs.add("dashboard");
   dirtyTabs.add("details");
   dirtyTabs.add("rentabilite");
+  const cellTotal = document.getElementById("depTotal");
+  if (cellTotal) cellTotal.textContent = fmtEur(totalDepensesAffichees());
   showToast("✅ Dépense modifiée");
 }
 
@@ -2356,6 +2427,9 @@ function saveQuickExpense() {
     const key = `${ym}_${veh.id}`;
     if (!db.mensuel[key]) db.mensuel[key] = { turo: 0, ga: 0, nettoyage: 0, joursLoues: 0 };
     db.mensuel[key].nettoyage = (Number(db.mensuel[key].nettoyage) || 0) + montant;
+    // Détail conservé pour l'affichage (le montant n'est compté qu'une fois, dans "nettoyage")
+    if (!db.mensuel[key].lavages) db.mensuel[key].lavages = [];
+    db.mensuel[key].lavages.push({ id: "l_" + Date.now(), date: dateStr, montant });
   } else {
     veh.entretiens.push({
       id: "e_" + Date.now(),
@@ -2368,6 +2442,9 @@ function saveQuickExpense() {
 
   saveDB();
   closeQuickExpenseModal();
+  // Se placer sur le véhicule saisi pour voir la dépense immédiatement
+  populateDepSelect();
+  document.getElementById("depVehSelect").value = veh.id;
   markAllDirty();
   renderActiveView();
   showToast(`✅ ${fmtEur(montant)} enregistré sur ${veh.modele}`);
@@ -2788,6 +2865,7 @@ document.addEventListener("click", (e) => {
     case "reset-alerte": resetAlerte(actionEl.dataset.vehId, actionEl.dataset.alId); break;
     case "del-alerte": delAlerte(actionEl.dataset.vehId, actionEl.dataset.alId); break;
     case "add-entretien": addEntretien(actionEl.dataset.vehId); break;
+    case "del-lavage": delLavage(actionEl.dataset.key, actionEl.dataset.lavId); break;
     case "del-entretien": delEntretien(actionEl.dataset.vehId, actionEl.dataset.entId); break;
     case "toggle-user": toggleUserActive(actionEl.dataset.userId, actionEl.dataset.state === "true"); break;
   }
@@ -2798,6 +2876,7 @@ document.addEventListener("change", (e) => {
   if (el.id === "yearSelect") return changeYear(el.value);
   if (el.id === "filterDetailMonth" || el.id === "filterDetailVeh") return renderDetails();
   if (el.id === "depVehSelect") return renderDepenses();
+  if (el.id === "depTousVeh") { depTousVehicules = el.checked; return renderDepenses(); }
   if (el.id === "qeCatSelect") return onQuickCatChange();
   if (el.id === "mapSheetSelect") return onMapSheetChange();
   if (el.id === "mapImportType") return toggleMapFields();

@@ -1215,11 +1215,29 @@ function addImmobilisation(vehId) {
   if (!v || !debut) return alert("Saisis au moins la date de début.");
   if (fin && fin < debut) return alert("La date de fin doit être après la date de début.");
   if (!v.immobilisations) v.immobilisations = [];
-  v.immobilisations.push({ id: "im_" + Date.now(), debut, fin, motif });
+  const editId = document.getElementById("immoBtn").dataset.editId;
+  const existante = v.immobilisations.find(p => p.id === editId);
+  if (existante) Object.assign(existante, { debut, fin, motif });
+  else v.immobilisations.push({ id: "im_" + Date.now(), debut, fin, motif });
   saveDB();
   markAllDirty();
   renderActiveView();
-  showToast("✅ Immobilisation enregistrée");
+  showToast(existante ? "✅ Immobilisation modifiée" : "✅ Immobilisation enregistrée");
+}
+
+// Recharge une immobilisation dans le formulaire pour la corriger
+function editImmobilisation(vehId, immoId) {
+  const v = db.vehicles.find(x => x.id === vehId);
+  const p = (v?.immobilisations || []).find(x => x.id === immoId);
+  if (!p) return;
+  document.getElementById("immoDebut").value = p.debut;
+  document.getElementById("immoFin").value = p.fin || "";
+  document.getElementById("immoMotif").value = p.motif || "";
+  const btn = document.getElementById("immoBtn");
+  btn.dataset.editId = p.id;
+  btn.textContent = "💾 Enregistrer la modification";
+  document.getElementById("immoCancel").style.display = "";
+  document.getElementById("immoDebut").focus();
 }
 
 function delImmobilisation(vehId, immoId) {
@@ -1242,7 +1260,8 @@ function renderImmobilisations(veh) {
         <label>Du <input type="date" id="immoDebut" style="${style}"></label>
         <label>au <input type="date" id="immoFin" style="${style}"></label>
         <input type="text" id="immoMotif" placeholder="Motif (panne, carrosserie...)" style="${style} flex:1; min-width:160px;">
-        <button class="btn btn-primary" data-action="add-immo" data-veh-id="${vid}">➕ Immobiliser</button>
+        <button class="btn btn-primary" id="immoBtn" data-action="add-immo" data-veh-id="${vid}">➕ Immobiliser</button>
+        <button class="btn btn-outline" id="immoCancel" data-action="cancel-immo" style="display:none;">Annuler</button>
       </div>
       <p style="font-size:0.8rem; color:var(--muted);">Dates incluses. Laissez la fin vide si le véhicule est encore immobilisé.</p>
       <div class="table-wrap">
@@ -1254,7 +1273,8 @@ function renderImmobilisations(veh) {
                 <td>${fr(p.debut)}</td>
                 <td>${p.fin ? fr(p.fin) : "En cours"}</td>
                 <td>${escapeHTML(p.motif || "")}</td>
-                <td><button class="btn btn-danger" style="padding:4px 8px; font-size:0.75rem;" data-action="del-immo" data-veh-id="${vid}" data-immo-id="${escapeHTML(p.id)}">Suppr.</button></td>
+                <td><button class="btn btn-outline" style="padding:4px 8px; font-size:0.75rem;" data-action="edit-immo" data-veh-id="${vid}" data-immo-id="${escapeHTML(p.id)}">✏️ Modifier</button>
+                  <button class="btn btn-danger" style="padding:4px 8px; font-size:0.75rem;" data-action="del-immo" data-veh-id="${vid}" data-immo-id="${escapeHTML(p.id)}">Suppr.</button></td>
               </tr>`).join("")}
           </tbody>
         </table>
@@ -3012,6 +3032,8 @@ document.addEventListener("click", (e) => {
     case "del-alerte": delAlerte(actionEl.dataset.vehId, actionEl.dataset.alId); break;
     case "add-entretien": addEntretien(actionEl.dataset.vehId); break;
     case "add-immo": addImmobilisation(actionEl.dataset.vehId); break;
+    case "edit-immo": editImmobilisation(actionEl.dataset.vehId, actionEl.dataset.immoId); break;
+    case "cancel-immo": renderDepenses(); break;
     case "del-immo": delImmobilisation(actionEl.dataset.vehId, actionEl.dataset.immoId); break;
     case "del-lavage": delLavage(actionEl.dataset.key, actionEl.dataset.lavId); break;
     case "del-entretien": delEntretien(actionEl.dataset.vehId, actionEl.dataset.entId); break;

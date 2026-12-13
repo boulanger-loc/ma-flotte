@@ -1192,6 +1192,76 @@ function getJoursDispoMois(veh, year, monthIdx) {
   return Math.floor((finMois - dtService) / (1000 * 60 * 60 * 24)) + 1;
 }
 
+// Nombre de jours en service ET immobilisés dans le mois (périodes qui se chevauchent comptées une fois)
+function getJoursImmobilisesMois(veh, year, monthIdx) {
+  const periodes = veh.immobilisations || [];
+  if (!periodes.length) return 0;
+  const nb = new Date(year, monthIdx + 1, 0).getDate();
+  const prefixe = `${year}-${String(monthIdx + 1).padStart(2, "0")}-`;
+  let total = 0;
+  for (let j = 1; j <= nb; j++) {
+    const d = prefixe + String(j).padStart(2, "0");
+    if (veh.dateService && d < veh.dateService) continue;
+    if (periodes.some(p => d >= p.debut && (!p.fin || d <= p.fin))) total++;
+  }
+  return total;
+}
+
+function addImmobilisation(vehId) {
+  const v = db.vehicles.find(x => x.id === vehId);
+  const debut = document.getElementById("immoDebut").value;
+  const fin = document.getElementById("immoFin").value;
+  const motif = document.getElementById("immoMotif").value.trim();
+  if (!v || !debut) return alert("Saisis au moins la date de début.");
+  if (fin && fin < debut) return alert("La date de fin doit être après la date de début.");
+  if (!v.immobilisations) v.immobilisations = [];
+  v.immobilisations.push({ id: "im_" + Date.now(), debut, fin, motif });
+  saveDB();
+  markAllDirty();
+  renderActiveView();
+  showToast("✅ Immobilisation enregistrée");
+}
+
+function delImmobilisation(vehId, immoId) {
+  const v = db.vehicles.find(x => x.id === vehId);
+  if (!v || !confirm("Supprimer cette immobilisation ?")) return;
+  v.immobilisations = (v.immobilisations || []).filter(p => p.id !== immoId);
+  saveDB();
+  markAllDirty();
+  renderActiveView();
+}
+
+function renderImmobilisations(veh) {
+  const vid = escapeHTML(veh.id);
+  const fr = d => escapeHTML(d.split("-").reverse().join("/"));
+  const style = "padding:8px; border:1px solid var(--border); border-radius:6px;";
+  return `
+    <div class="card">
+      <h3>🚫 Immobilisations (jours exclus du taux de remplissage)</h3>
+      <div style="display:flex; gap:10px; flex-wrap:wrap; align-items:center; margin-bottom:14px;">
+        <label>Du <input type="date" id="immoDebut" style="${style}"></label>
+        <label>au <input type="date" id="immoFin" style="${style}"></label>
+        <input type="text" id="immoMotif" placeholder="Motif (panne, carrosserie...)" style="${style} flex:1; min-width:160px;">
+        <button class="btn btn-primary" data-action="add-immo" data-veh-id="${vid}">➕ Immobiliser</button>
+      </div>
+      <p style="font-size:0.8rem; color:var(--muted);">Dates incluses. Laissez la fin vide si le véhicule est encore immobilisé.</p>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Début</th><th>Fin</th><th>Motif</th><th>Actions</th></tr></thead>
+          <tbody>
+            ${[...(veh.immobilisations || [])].sort((a, b) => b.debut.localeCompare(a.debut)).map(p => `
+              <tr>
+                <td>${fr(p.debut)}</td>
+                <td>${p.fin ? fr(p.fin) : "En cours"}</td>
+                <td>${escapeHTML(p.motif || "")}</td>
+                <td><button class="btn btn-danger" style="padding:4px 8px; font-size:0.75rem;" data-action="del-immo" data-veh-id="${vid}" data-immo-id="${escapeHTML(p.id)}">Suppr.</button></td>
+              </tr>`).join("")}
+          </tbody>
+        </table>
+      </div>
+    </div>`;
+}
+
 // Pré-indexation des entretiens par véhicule et par mois "YYYY-MM"
 function buildEntretiensIndex() {
   const index = new Map();
@@ -1213,8 +1283,10 @@ function getLigneMensuelle(veh, year, monthIdx, entIndex = null) {
   const key = `${ym}_${veh.id}`;
   const stored = db.mensuel[key] || { turo: 0, ga: 0, nettoyage: 0, joursLoues: 0 };
 
-  const joursDispo = getJoursDispoMois(veh, year, monthIdx);
-  const estActifCeMois = joursDispo > 0;
+  const joursService = getJoursDispoMois(veh, year, monthIdx);
+  // Les frais fixes restent dus même si le véhicule est immobilisé
+  const estActifCeMois = joursService > 0;
+  const joursDispo = Math.max(0, joursService - getJoursImmobilisesMois(veh, year, monthIdx));
 
   const caTuro = Number(stored.turo) || 0;
   const caGA = Number(stored.ga) || 0;
@@ -2272,6 +2344,8 @@ function renderDepenses() {
       </div>
     </div>
 
+    ${renderImmobilisations(veh)}
+
     <div class="card">
       <h3>3. Suivi Entretien & Dépenses Ponctuelles</h3>
       <div style="display:flex; gap:10px; flex-wrap:wrap; margin-bottom:14px;">
@@ -2937,6 +3011,8 @@ document.addEventListener("click", (e) => {
     case "reset-alerte": resetAlerte(actionEl.dataset.vehId, actionEl.dataset.alId); break;
     case "del-alerte": delAlerte(actionEl.dataset.vehId, actionEl.dataset.alId); break;
     case "add-entretien": addEntretien(actionEl.dataset.vehId); break;
+    case "add-immo": addImmobilisation(actionEl.dataset.vehId); break;
+    case "del-immo": delImmobilisation(actionEl.dataset.vehId, actionEl.dataset.immoId); break;
     case "del-lavage": delLavage(actionEl.dataset.key, actionEl.dataset.lavId); break;
     case "del-entretien": delEntretien(actionEl.dataset.vehId, actionEl.dataset.entId); break;
     case "toggle-user": toggleUserActive(actionEl.dataset.userId, actionEl.dataset.state === "true"); break;

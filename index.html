@@ -476,6 +476,9 @@
         <div>
           <input type="file" id="turoFile" accept=".csv,.xlsx,.xls,.txt" style="display:none">
           <button class="btn btn-turo" data-action="trigger-turo-input">Importer fichier Turo</button>
+          <label style="display:block; margin-top:8px; font-size:0.8rem; cursor:pointer;">
+            <input type="checkbox" id="turoFull"> Tout réimporter (remplace l'année, avec le fichier complet)
+          </label>
           <div id="turoLog" style="margin-top:12px; font-size:0.85rem; font-weight:600;"></div>
         </div>
       </div>
@@ -490,6 +493,9 @@
         <div>
           <input type="file" id="gaFile" accept=".xlsx,.xls,.csv,.txt" style="display:none">
           <button class="btn btn-ga" data-action="trigger-ga-input">Importer fichier Getaround</button>
+          <label style="display:block; margin-top:8px; font-size:0.8rem; cursor:pointer;">
+            <input type="checkbox" id="gaFull"> Tout réimporter (remplace l'année, avec le fichier complet)
+          </label>
           <div id="gaLog" style="margin-top:12px; font-size:0.85rem; font-weight:600;"></div>
         </div>
       </div>
@@ -1441,6 +1447,8 @@ function executeMappedExcelImport() {
   const mergeMode = document.getElementById("mapMergeMode").checked;
   const rows = XLSX.utils.sheet_to_json(pendingWorkbook.Sheets[sheetName], { header: 1, defval: "" });
 
+  if (importType === "mensuel" || (!mergeMode && importType !== "depenses")) delete db.imports;
+
   if (!mergeMode && importType !== "depenses") {
     db.vehicles = [];
     db.mensuel = {};
@@ -1672,6 +1680,7 @@ function importLegacyExcelWorkbook(workbook, fileName) {
 
   db.vehicles = Array.from(newVehiclesMap.values());
   db.mensuel = newMensuel;
+  delete db.imports;
   saveDB();
   markAllDirty();
   renderActiveView();
@@ -2655,18 +2664,37 @@ function lireFichierTableau(file, callback) {
   else reader.readAsText(file, "UTF-8");
 }
 
+// Mémoire des lignes déjà importées (par source et par année)
+function preparerImport(source, champ, caseId) {
+  const annee = String(db.year);
+  const dejaSuivi = db.imports?.[source]?.[annee];
+  const complet = document.getElementById(caseId).checked || !dejaSuivi;
+  if (complet) {
+    const aDesDonnees = Object.keys(db.mensuel).some(k => k.startsWith(annee) && Number(db.mensuel[k][champ]) > 0);
+    if (aDesDonnees && !confirm(`Import COMPLET : les revenus ${source === "turo" ? "Turo" : "Getaround"} de ${annee} seront remplacés par le contenu de ce fichier. Il doit contenir toute l'année. Continuer ?`)) return null;
+  }
+  if (!db.imports) db.imports = {};
+  if (!db.imports[source]) db.imports[source] = {};
+  if (complet) db.imports[source][annee] = {};
+  return { complet, vues: db.imports[source][annee] };
+}
+
 function handleImportTuro(event) {
   const file = event.target.files[0];
   if (!file) return;
 
   lireFichierTableau(file, (rows) => {
-    Object.keys(db.mensuel).forEach(k => {
+    const imp = preparerImport("turo", "turo", "turoFull");
+    if (!imp) { event.target.value = ""; return; }
+    if (imp.complet) Object.keys(db.mensuel).forEach(k => {
       if (k.startsWith(String(db.year))) {
         db.mensuel[k].turo = 0;
         db.mensuel[k].joursTuro = 0;
         db.mensuel[k].joursLoues = 0;
       }
     });
+    let modifiees = 0, ignorees = 0;
+    const occurrences = {};
 
     const headers = (rows[0] || []).map(h => String(h || "").toLowerCase());
     const kmColIdx = headers.findIndex(h => h.includes("distance") || h.includes("kilom") || h.includes("km") || h.includes("odom"));
@@ -2675,7 +2703,7 @@ function handleImportTuro(event) {
     for (let r = 1; r < rows.length; r++) {
       const f = rows[r];
       if (!f || f.length < 15) continue;
-      const tripId = String(f[0] || `turo_${r}`).trim();
+      const tripId = String(f[0] || `turo_${f[2]}_${f[6]}`).trim();
       const vehBrut = String(f[2] || "");
       const dtDep = parseDateExcelOuStr(f[6]);
       const status = String(f[10] || "").toUpperCase();
@@ -2683,7 +2711,29 @@ function handleImportTuro(event) {
       const montant = parseMontant(f[46] !== undefined && f[46] !== "" ? f[46] : f[f.length - 1]);
       const kmTrajet = kmColIdx !== -1 ? parseMontant(f[kmColIdx]) : 0;
 
-      if (status.includes("ANNULA") || status.includes("CANCEL")) continue;
+      // Retire l'ancienne contribution d'une réservation déjà importée
+      const retirer = (ancien) => {
+        const m = db.mensuel[ancien.key];
+        if (!m) return;
+        m.turo = Math.round(((Number(m.turo) || 0) - ancien.montant) * 100) / 100;
+        m.joursTuro = Math.max(0, (Number(m.joursTuro) || 0) - ancien.jours);
+      };
+      // Même identifiant répété dans le fichier : chaque ligne est suivie séparément
+      occurrences[tripId] = (occurrences[tripId] || 0) + 1;
+      const idLigne = `${tripId}#${occurrences[tripId]}`;
+      let ancien = imp.vues[idLigne];
+      if (ancien && !db.mensuel[ancien.key]) ancien = null;
+
+      if (status.includes("ANNUL") || status.includes("CANCEL")) {
+        if (ancien) {
+          retirer(ancien);
+          delete imp.vues[idLigne];
+          const v = db.vehicles.find(x => x.id === ancien.key.slice(8));
+          if (v?.kmTrips) delete v.kmTrips["TURO_" + tripId];
+          modifiees++;
+        }
+        continue;
+      }
       if (!dtDep || dtDep.getFullYear() !== db.year) continue;
 
       let immat = "";
@@ -2697,6 +2747,14 @@ function handleImportTuro(event) {
       const veh = findVehicleByImmatOrName(immat, vehBrut);
       if (veh) {
         const key = `${ym}_${veh.id}`;
+        if (ancien) {
+          if (ancien.key === key && ancien.montant === montant && ancien.jours === jours) { ignorees++; continue; }
+          retirer(ancien);
+          modifiees++;
+        } else {
+          count++;
+        }
+        imp.vues[idLigne] = { key, montant, jours };
         if (!db.mensuel[key]) db.mensuel[key] = { turo: 0, ga: 0, nettoyage: 0, joursTuro: 0, joursGA: 0 };
         db.mensuel[key].turo += montant;
         db.mensuel[key].joursTuro = (db.mensuel[key].joursTuro || 0) + jours;
@@ -2705,14 +2763,15 @@ function handleImportTuro(event) {
           if (!veh.kmTrips) veh.kmTrips = {};
           veh.kmTrips["TURO_" + tripId] = kmTrajet;
         }
-        count++;
       }
     }
     saveDB();
     markAllDirty();
     renderActiveView();
-    document.getElementById("turoLog").innerText = `✅ ${count} réservations Turo importées.`;
-    showToast(`✅ ${count} réservations Turo importées`);
+    document.getElementById("turoFull").checked = false;
+    const bilan = `✅ Turo : ${count} nouvelles, ${modifiees} modifiées/annulées, ${ignorees} déjà importées.`;
+    document.getElementById("turoLog").innerText = bilan;
+    showToast(bilan);
     event.target.value = "";
   });
 }
@@ -2722,7 +2781,11 @@ function handleImportGetaround(event) {
   if (!file) return;
 
   lireFichierTableau(file, (rows) => {
-    Object.keys(db.mensuel).forEach(k => {
+    const imp = preparerImport("ga", "ga", "gaFull");
+    if (!imp) { event.target.value = ""; return; }
+    let ignorees = 0;
+    const occurrences = {};
+    if (imp.complet) Object.keys(db.mensuel).forEach(k => {
       if (k.startsWith(String(db.year))) {
         db.mensuel[k].ga = 0;
         db.mensuel[k].joursGA = 0;
@@ -2730,13 +2793,14 @@ function handleImportGetaround(event) {
       }
     });
 
-    const seenLocs = new Set();
+    // Locations déjà comptées (pour ne pas recompter les jours)
+    const seenLocs = new Set(Object.keys(imp.vues).filter(id => db.mensuel[imp.vues[id].key]).map(id => id.split("|")[0]));
     let count = 0;
     for (let r = 1; r < rows.length; r++) {
       const f = rows[r];
       if (!f || f.length < 11) continue;
 
-      const numLoc = String(f[0] || `ga_${r}`).trim();
+      const numLoc = String(f[0] || `ga_${f[1]}_${f[2]}`).trim();
       const immat = nettoyerImmat(String(f[1] || ""));
       const dtDep = parseDateExcelOuStr(f[2]);
       const dtFin = parseDateExcelOuStr(f[3]);
@@ -2749,6 +2813,12 @@ function handleImportGetaround(event) {
       const veh = findVehicleByImmatOrName(immat, "");
       if (veh) {
         const key = `${ym}_${veh.id}`;
+        // Une ligne est identifiée par location + date + montant (+ rang si identique)
+        const base = `${numLoc}|${dtDep.toISOString().slice(0, 10)}|${montant}`;
+        occurrences[base] = (occurrences[base] || 0) + 1;
+        const idLigne = `${base}|${occurrences[base]}`;
+        if (imp.vues[idLigne] && db.mensuel[imp.vues[idLigne].key]) { ignorees++; continue; }
+        imp.vues[idLigne] = { key };
         if (!db.mensuel[key]) db.mensuel[key] = { turo: 0, ga: 0, nettoyage: 0, joursTuro: 0, joursGA: 0 };
         db.mensuel[key].ga += montant;
 
@@ -2771,8 +2841,10 @@ function handleImportGetaround(event) {
     saveDB();
     markAllDirty();
     renderActiveView();
-    document.getElementById("gaLog").innerText = `✅ ${count} lignes Getaround importées.`;
-    showToast(`✅ ${count} lignes Getaround importées`);
+    document.getElementById("gaFull").checked = false;
+    const bilan = `✅ Getaround : ${count} nouvelles lignes, ${ignorees} déjà importées.`;
+    document.getElementById("gaLog").innerText = bilan;
+    showToast(bilan);
     event.target.value = "";
   });
 }

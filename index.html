@@ -326,6 +326,12 @@
   #bookingModal {z-index:150;}
   #bookingModal .modal {max-width:560px;max-height:92dvh;overflow:auto;}
   #bookingFormError {color:#991b1b;white-space:pre-wrap;font-size:.9rem;}
+  #bookingEmailModal {z-index:151;} #bookingEmailModal .modal {max-width:620px;max-height:92dvh;overflow:auto;}
+  #bookingEmailText {display:block;width:100%;resize:vertical;min-height:145px;border:1px solid var(--border);border-radius:8px;padding:12px;font:inherit;line-height:1.45;}
+  #bookingEmailPreview {margin-top:12px;border:1px solid var(--border);border-radius:9px;padding:12px;background:#f8fafc;}
+  #bookingEmailPreview dl>div {display:grid;grid-template-columns:104px 1fr;gap:8px;padding:5px 0;border-bottom:1px solid var(--border);font-size:.92rem;}
+  #bookingEmailPreview dt {color:var(--muted);} #bookingEmailPreview dd {margin:0;font-weight:600;overflow-wrap:anywhere;}
+  #bookingEmailConfirmWrap {border:1px solid #bfdbfe;background:#eff6ff;padding:10px;border-radius:8px;}
   @media(max-width:950px){.booking-toolbar{align-items:flex-start;} .booking-calendar-wrap{max-width:100%;} .booking-stats{gap:7px;} .booking-stat{padding:10px;} .booking-stat span{font-size:.8rem;} .booking-stat strong{font-size:1.25rem;} .booking-item{grid-template-columns:1fr;} .booking-item .btn{width:100%;} .booking-date-fields{grid-template-columns:1fr!important;} .m-nav-item{padding:4px 4px;flex:1;min-width:0;} .m-nav-item span:last-child{font-size:.7rem;} body:has(#planning.active) .fab-expense{display:none;}}
 </style>
 </head>
@@ -439,7 +445,7 @@
   </section>
 
   <section id="planning" class="section">
-    <div class="header-bar"><div><h2>Planning des réservations</h2><p style="font-size:.92rem;color:var(--muted);margin-top:5px;">Créneaux saisis manuellement · Heure de Paris</p></div><button class="btn btn-primary" data-action="booking-new">+ Nouvelle réservation</button></div>
+    <div class="header-bar"><div><h2>Planning des réservations</h2><p style="font-size:.92rem;color:var(--muted);margin-top:5px;">Réservations manuelles et import d’e-mails · Heure de Paris</p></div><div class="booking-controls"><button class="btn btn-outline" data-action="booking-email-open">Importer un e-mail</button><button class="btn btn-primary" data-action="booking-new">+ Nouvelle réservation</button></div></div>
     <div class="booking-stats" id="bookingStats"></div>
     <div class="booking-alert" id="bookingAlerts" role="status" hidden></div>
     <div class="card">
@@ -614,14 +620,28 @@
     <h3 id="bookingModalTitle">Nouvelle réservation</h3>
     <form class="booking-form" id="bookingForm">
       <label>Véhicule<select id="bookingVehicle" required></select></label>
-      <label>Plateforme<select id="bookingPlatform" required><option value="getaround">Getaround</option><option value="turo">Turo</option><option value="manual">Indisponibilité manuelle</option></select></label>
+      <label>Plateforme<select id="bookingPlatform" required><option value="" disabled>Choisir la plateforme</option><option value="getaround">Getaround</option><option value="turo">Turo</option><option value="manual">Indisponibilité manuelle</option></select></label>
       <div class="booking-date-fields"><label>Début (heure de Paris)<input id="bookingStart" type="datetime-local" required></label><label>Fin (heure de Paris)<input id="bookingEnd" type="datetime-local" required></label></div>
       <label>Référence (facultative)<input id="bookingReference" type="text" maxlength="120" placeholder="N° de réservation ou motif"></label>
-      <label>Statut<select id="bookingStatus"><option value="confirmed">Confirmée</option><option value="cancelled">Annulée</option></select></label>
+      <label>Statut<select id="bookingStatus" required><option value="" disabled>Choisir le statut</option><option value="confirmed">Confirmée</option><option value="cancelled">Annulée</option></select></label>
+      <label id="bookingEmailConfirmWrap" style="display:none;"><span><input id="bookingEmailReviewConfirmed" type="checkbox" style="width:auto;"> J’ai vérifié la plateforme, le véhicule, les dates, les heures et le statut dans l’e-mail original.</span></label>
       <div id="bookingFormError" role="alert"></div>
       <label id="bookingConfirmConflict" style="font-weight:500;display:none;"><span><input id="bookingAcknowledge" type="checkbox" style="width:auto;"> Je souhaite conserver ce créneau malgré le conflit détecté.</span></label>
       <div class="modal-actions"><button class="btn btn-outline" type="button" data-action="booking-close">Fermer</button><button class="btn btn-success" type="submit">Enregistrer</button></div>
     </form>
+  </div>
+</div>
+
+<div class="modal-backdrop" id="bookingEmailModal">
+  <div class="modal" role="dialog" aria-modal="true" aria-labelledby="bookingEmailTitle">
+    <h3 id="bookingEmailTitle">Importer un e-mail de réservation</h3>
+    <p style="font-size:.92rem;color:var(--muted);margin:8px 0 14px;">Copie le texte de la confirmation Getaround ou Turo. Masque les informations du locataire : nom, adresse, téléphone et e-mail ne sont pas nécessaires.</p>
+    <label for="bookingEmailSubject" style="font-weight:600;display:block;margin-bottom:6px;">Objet du message (recommandé pour Getaround)</label><input id="bookingEmailSubject" maxlength="500" type="text" autocomplete="off" placeholder="Ex. véhicule : location confirmée du ... au ..." style="font-size:1rem;width:100%;padding:10px;border:1px solid var(--border);border-radius:8px;margin-bottom:12px;"><label for="bookingEmailText" style="font-weight:600;display:block;margin-bottom:6px;">Contenu du message (texte)</label>
+    <textarea id="bookingEmailText" rows="9" maxlength="60000" autocomplete="off" spellcheck="false" placeholder="Colle le contenu du message ici"></textarea>
+    <p style="font-size:.83rem;color:var(--muted);margin:8px 0;">Le texte brut reste dans ce navigateur et n’est pas enregistré dans Supabase. Seules les données de réservation validées sont sauvegardées.</p>
+    <div id="bookingEmailError" role="alert" style="color:#991b1b;font-size:.92rem;"></div>
+    <div id="bookingEmailPreview" hidden aria-live="polite"></div>
+    <div class="modal-actions"><button class="btn btn-outline" type="button" data-action="booking-email-close">Fermer</button><button class="btn btn-primary" type="button" data-action="booking-email-analyze">Analyser</button><button class="btn btn-success" type="button" data-action="booking-email-review" id="bookingEmailReview" disabled>Vérifier et compléter</button></div>
   </div>
 </div>
 
@@ -3375,7 +3395,8 @@ function bookingOpen(id){
   if(id&&!r)return;
   if(!db.vehicles.length&&!r)return alert('Ajoutez d’abord un véhicule à la flotte.');
   const sel=document.getElementById('bookingVehicle');
-  sel.replaceChildren();
+  sel.replaceChildren(new Option("Choisir le véhicule","",true,false));
+  sel.options[0].disabled=true;
   for(const v of db.vehicles)sel.add(new Option(`${v.modele} (${v.immat||'sans plaque'})`,v.id));
   if(r&&!db.vehicles.some(v=>v.id===r.vehicleId))sel.add(new Option(r.vehicleLabel+' — hors flotte',r.vehicleId));
   sel.value=r?.vehicleId||(bookingFilter!=='all'?bookingFilter:db.vehicles[0]?.id);
@@ -3387,6 +3408,8 @@ function bookingOpen(id){
   document.getElementById('bookingEnd').value=r?bookingLocal(r.end):day+'T18:00';
   document.getElementById('bookingReference').value=r?.reference||'';
   document.getElementById('bookingStatus').value=r?.status||'confirmed';
+  document.getElementById('bookingEmailConfirmWrap').style.display='none';
+  document.getElementById('bookingEmailReviewConfirmed').checked=false;
   bookingSetError('');document.getElementById('bookingAcknowledge').checked=false;document.getElementById('bookingConfirmConflict').style.display='none';
   bookingEdit={state:syncState,id:r?.id||null,original:r?JSON.stringify(r):null};
   document.getElementById('bookingModal').classList.add('open');sel.focus();
@@ -3394,6 +3417,7 @@ function bookingOpen(id){
 function bookingSave(e){
   e.preventDefault();
   const ctx=bookingEdit;if(!ctx||!isCurrentState(ctx.state)||!ctx.state.ready||ctx.state.conflict)return bookingSetError('Synchronisation indisponible : votre formulaire est conservé.');
+  if(ctx.emailReview&&!document.getElementById('bookingEmailReviewConfirmed').checked)return bookingSetError('Vérifie les informations dans le message original puis coche la confirmation.');
   const existing=ctx.id?bookings().find(x=>x.id===ctx.id):null;
   if(ctx.id&&(!existing||JSON.stringify(existing)!==ctx.original))return bookingSetError('Ce créneau a changé sur un autre appareil. Fermez puis rouvrez le formulaire.');
   const read=id=>document.getElementById(id).value;
@@ -3405,6 +3429,7 @@ function bookingSave(e){
   if(duplicate)return bookingSetError('Cette référence de réservation existe déjà sur cette plateforme. Modifiez le créneau existant.');
   const conflicts=bookings().filter(x=>bookingOverlap(r,x));
   if(conflicts.length&&!document.getElementById('bookingAcknowledge').checked){document.getElementById('bookingConfirmConflict').style.display='block';return bookingSetError(`Conflit avec ${conflicts.length} créneau(x) : ${conflicts.map(x=>bookingSources[x.platform]+' du '+bookingHuman.format(new Date(x.start))).join(', ')}. Vérifiez les disponibilités des plateformes.`);}
+  if(ctx.emailReview || existing?.source==='email')r.source='email';
   db.reservations=[...bookings().filter(x=>x.id!==r.id),r]; saveDB();bookingWeekStart=bookingMonday(bookingLocal(r.start).slice(0,10));bookingClose();renderBookingPlanning();showToast('Créneau enregistré localement — synchronisation en cours');
 }
 function bookingRange(start,end,r){return r.start<end&&r.end>start;}
@@ -3430,9 +3455,145 @@ function renderBookingPlanning(){
   document.getElementById('bookingList').innerHTML=visible.length?visible.map(r=>`<article class="booking-item ${ids.has(r.id)?'conflict':''} ${r.status==='cancelled'?'cancelled':''}"><div><span class="booking-label ${r.platform}">${escapeHTML(bookingSources[r.platform])}</span> <span class="badge ${ids.has(r.id)?'badge-danger':r.status==='cancelled'?'badge-warn':'badge-ok'}">${ids.has(r.id)?'Conflit':escapeHTML(bookingStatusText(r))}</span><strong>${escapeHTML(bookingVehicleLabel(r.vehicleId,r.vehicleLabel))}</strong><p>${escapeHTML(bookingHuman.format(new Date(r.start)))} – ${escapeHTML(bookingHuman.format(new Date(r.end)))}</p>${r.reference?`<p>Réf. ${escapeHTML(r.reference)}</p>`:''}</div><button class="btn btn-outline" data-action="booking-edit" data-booking-id="${escapeHTML(r.id)}">Modifier</button></article>`).join(''):'<p style="color:var(--muted);">Aucun créneau sur cette semaine.</p>';
 }
 function bookingNavigate(delta){bookingWeekStart=delta===0?bookingMonday(bookingToday()):bookingDatePlus(bookingWeekStart,delta*7);renderBookingPlanning();}
-function bookingReset(){bookingClose();bookingFilter='all';bookingWeekStart=bookingMonday(bookingToday());}
+function bookingReset(){bookingClose();bookingEmailClose();bookingFilter='all';bookingWeekStart=bookingMonday(bookingToday());}
 document.getElementById('bookingForm').addEventListener('submit',bookingSave);
-document.getElementById('bookingForm').addEventListener('change',e=>{if(e.target.id!=='bookingAcknowledge'){document.getElementById('bookingAcknowledge').checked=false;document.getElementById('bookingConfirmConflict').style.display='none';bookingSetError('');}});
+document.getElementById('bookingForm').addEventListener('change',e=>{if(!['bookingAcknowledge','bookingEmailReviewConfirmed'].includes(e.target.id)){document.getElementById('bookingEmailReviewConfirmed').checked=false;document.getElementById('bookingAcknowledge').checked=false;document.getElementById('bookingConfirmConflict').style.display='none';bookingSetError('');}});
+
+// ============================================================================
+// ============================================================================
+// IMPORT E-MAIL — extraction prudente en texte brut, jamais de réservation sans validation
+// ============================================================================
+function mailFold(s){return String(s||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/[’‘]/g,"'");}
+function mailPlate(s){return String(s||'').toUpperCase().replace(/[^A-Z0-9]/g,'');}
+function mailUnique(values){const v=[...new Set(values.filter(Boolean))];return v.length===1?v[0]:'';}
+function mailDate(value, frenchNumeric=false){
+  let s=mailFold(value).replace(/[\u00a0\u202f]/g,' ').replace(/\s+/g,' ').trim();
+  s=s.replace(/(\b\d{1,2}\/\d{1,2}\/20\d{2})(\d{1,2}:\d{2}\b)/g,'$1 $2');
+  // Refuser tout fuseau explicite distinct : le formulaire utilise l'heure de Paris.
+  if(/(?:\b(?:utc|gmt|cet|cest|est|pst|edt|pdt)\b|[+-]\d{2}:\d{2}|\dZ\b)/i.test(s))return '';
+  let y,m,d,hh,mm,ampm,match;
+  const clock='(?:t|[ ,]+(?:a |at )?)(\\d{1,2})(?::|h)(\\d{2})(?:\\s*(am|pm))?';
+  match=s.match(new RegExp('(?:^|\\b)(20\\d{2})[-/](\\d{1,2})[-/](\\d{1,2})'+clock+'(?:\\b|$)','i'));
+  if(match){[,y,m,d,hh,mm,ampm]=match;}
+  else {
+    match=s.match(new RegExp('(?:^|\\b)(\\d{1,2})[/.\\-](\\d{1,2})[/.\\-](20\\d{2})'+clock+'(?:\\b|$)','i'));
+    if(match){[,d,m,y,hh,mm,ampm]=match;if(!frenchNumeric&&Number(d)<=12&&Number(m)<=12)return '';}
+    else {
+      const months={janvier:1,janv:1,january:1,jan:1,fevrier:2,fevr:2,fev:2,february:2,feb:2,mars:3,march:3,mar:3,avril:4,avr:4,april:4,apr:4,mai:5,may:5,juin:6,june:6,jun:6,juillet:7,juil:7,july:7,jul:7,aout:8,august:8,aug:8,septembre:9,sept:9,september:9,sep:9,octobre:10,october:10,oct:10,novembre:11,november:11,nov:11,decembre:12,dec:12,december:12};
+      match=s.match(new RegExp('(?:^|\\b)(\\d{1,2})\\s+([a-z]+)\\.?\\s+(20\\d{2})'+clock+'(?:\\b|$)','i'));
+      if(match){[,d,m,y,hh,mm,ampm]=match;m=months[m];}
+      else {match=s.match(new RegExp('(?:^|\\b)([a-z]+)\\.?\\s+(\\d{1,2}),?\\s+(20\\d{2})'+clock+'(?:\\b|$)','i'));if(!match)return '';[,m,d,y,hh,mm,ampm]=match;m=months[m];}
+    }
+  }
+  if(!m)return '';
+  let H=Number(hh);if(ampm){if(H<1||H>12)return '';H=H%12+(ampm==='pm'?12:0);}
+  if(H>23||Number(mm)>59)return '';
+  const p=n=>String(n).padStart(2,'0');const local=`${y}-${p(m)}-${p(d)}T${p(H)}:${p(mm)}`;
+  try{bookingUTC(local);return local;}catch{return '';}
+}
+function mailFields(lines,pattern){
+  const matches=[];
+  for(let i=0;i<lines.length;i++){
+    const folded=mailFold(lines[i]);const m=folded.match(pattern);if(!m)continue;
+    // Une ligne libellée peut contenir sa valeur ou l'avoir juste en dessous (pas plus loin).
+    let value=m[1]?.trim()||'';if(value&&folded.length===lines[i].length)value=lines[i].slice(folded.length-m[1].length).trim();if(!value&&i+1<lines.length)value=lines[i+1].trim();
+    if(value)matches.push(value);
+  }
+  return matches;
+}
+function mailVisibleText(raw){
+  // Un copier-coller peut contenir des tableaux Markdown ou des sauts HTML : on n'exécute jamais ce contenu.
+  return String(raw||'').replace(/<br\s*\/?\s*>/gi,'\n').replace(/!?\[([^\]\n]*)\]\(https?:\/\/[^)\n]*\)/gi,'$1').replace(/https?:\/\/[^\s)\]]+/gi,' ').replace(/\|/g,'\n').replace(/\*\*/g,'').replace(/&nbsp;|&#x20;|&#160;/gi,' ');
+}
+function parseBookingEmail(raw,vehicles,subject=''){
+  const original=String(subject||'').slice(0,500)+'\n'+String(raw||'').slice(0,60000),text=mailVisibleText(original),lines=text.split(/\r?\n/).map(x=>x.trim()).filter(x=>x&&!/^[\s-]+$/.test(x)),folded=mailFold(text),allFolded=mailFold(original);
+  const platforms=[];if(/\bgetaround\b/i.test(allFolded))platforms.push('getaround');if(/\bturo\b/i.test(allFolded))platforms.push('turo');
+  const platform=mailUnique(platforms);
+  const statuses=[];for(const line of lines.slice(0,18)){
+    const l=mailFold(line);if(/(?:reservation|location|voyage|trajet|trip|booking)\s+(?:(?:a ete|est|has been|is)\s+)?(?:annul[eé]e?|cancell?ed)\b|\bannulation\s+(?:de (?:votre |la |une )?)?(?:reservation|location|voyage)\b|\b(?:trip|booking)\s+cancellation\b/.test(l)||platform==='turo'&&/^le voyage de .+ est annule\b/.test(l))statuses.push('cancelled');
+    else if(/(?:reservation|location|voyage|trajet|trip|booking)\s+(?:(?:a ete|est|has been|is)\s+)?confirm(?:ee?|ed)\b|\bconfirmation\s+(?:de (?:votre |la |une )?)?(?:reservation|location|voyage)\b|\b(?:trip|booking)\s+confirmation\b/.test(l)||platform==='turo'&&(/^(?:le voyage de .+ est reserve|voyage reserve)\b/.test(l)))statuses.push('confirmed');
+  }
+  const status=mailUnique(statuses);
+  const startValues=mailFields(lines,/^(?:date et heure de )?(?:debut(?: de (?:la )?(?:location|reservation|voyage)| du voyage)?|depart|prise en charge|pick[ -]?up(?: date(?: and time)?)?|start(?: date(?: and time)?)?|trip start)\s*(?::|\s+-|$)\s*(.*)$/);
+  const endValues=mailFields(lines,/^(?:date et heure de )?(?:fin(?: de (?:la )?(?:location|reservation|voyage)| du voyage)?|retour|restitution|drop[ -]?off(?: date(?: and time)?)?|end(?: date(?: and time)?)?|trip end)\s*(?::|\s+-|$)\s*(.*)$/);
+  const frenchNumeric=/\b(?:debut|depart|retour|restitution|immatriculation|reservation confirmee|location confirmee|voyage reserve)\b/.test(folded);
+  const periodStarts=[],periodEnds=[],modelHints=[],plateHints=[];
+  for(const line of lines){
+    // Turo : phrase confirmant la période complète, avec année et nom du véhicule.
+    if(platform==='turo'){
+      const m=line.match(/\bdans votre (.{1,100}?) est réservé du (.+?) au (.+?)(?:\.$|$)/i);
+      if(m){modelHints.push(m[1].trim());periodStarts.push(m[2]);periodEnds.push(m[3]);}
+    }
+    // Getaround : l'objet de la confirmation contient la période complète, y compris les années.
+    if(platform==='getaround'){
+      const m=line.match(/^(?:objet\s*:\s*)?(.{1,100}?)\s*\(([A-Z]{2}[- ]?\d{3}[- ]?[A-Z]{2})\)\s*:\s*location confirmée du (.+?) au (.+)$/i);
+      if(m){modelHints.push(m[1].trim());plateHints.push(mailPlate(m[2]));periodStarts.push(m[3]);periodEnds.push(m[4]);}
+    }
+  }
+  // Un corps Getaround seul contient souvent les jours/mois sans année avec deux labels « start ».
+  // Les éléments incomplets ne doivent ni inventer ni contredire l'année fournie par l'objet.
+  const resolveDate=(labels,periods)=>{
+    const parsedLabels=labels.map(x=>mailDate(x,frenchNumeric)).filter(Boolean),parsedPeriods=periods.map(x=>mailDate(x,true)).filter(Boolean);
+    if(periods.length&&parsedPeriods.length!==periods.length)return '';
+    if(periods.length)return mailUnique([...parsedPeriods,...parsedLabels]);
+    return labels.length&&parsedLabels.length===labels.length?mailUnique(parsedLabels):'';
+  };
+  const start=resolveDate(startValues,periodStarts),end=resolveDate(endValues,periodEnds);
+  const refs=mailFields(lines,/^(?:(?:numero|n[°oº]|reference|ref\.?|identifiant)\s*(?:de (?:la )?(?:reservation|location|voyage))?|(?:reservation|booking|trip|rental)\s*(?:number|id|reference|n[°oº]|#))\s*[:#-]?\s*(.*)$/).map(x=>x.trim()).filter(x=>/^[a-z0-9][a-z0-9_-]{2,63}$/i.test(x));
+  // Uniquement les chemins de référence des plateformes reconnues. Aucun lien n'est ouvert.
+  const linkPattern=platform==='getaround'?/https:\/\/(?:fr\.|www\.)?getaround\.com\/dashboard\/rentals\/(\d+)(?=[/?#\s)\]]|$)/gi:platform==='turo'?/https:\/\/(?:www\.)?turo\.com\/reservation\/(\d+)(?=[/?#\s)\]]|$)/gi:null;
+  if(linkPattern)for(const m of original.matchAll(linkPattern))refs.push(m[1]);
+  const reference=refs.length&&new Set(refs.map(x=>x.toLowerCase())).size===1?refs[0]:'';
+  const plates=mailFields(lines,/^(?:immatriculation|plaque(?: d'immatriculation)?|licen[cs]e plate|registration number)\s*[:#-]?\s*(.*)$/).map(mailPlate).filter(x=>/^[A-Z0-9]{5,10}$/.test(x));
+  // Dans les e-mails Getaround la plaque figure aussi à côté du véhicule, sans libellé.
+  if(platform==='getaround')for(const m of text.matchAll(/\b[A-Z]{2}[- ]?\d{3}[- ]?[A-Z]{2}\b/g))plateHints.push(mailPlate(m[0]));
+  plates.push(...plateHints);const plate=mailUnique(plates);const matches=plate?vehicles.filter(v=>mailPlate(v.immat)===plate):[];
+  const labeledModels=mailFields(lines,/^(?:vehicule|vehicle|voiture|car|modele|model)\s*[:#-]?\s*(.*)$/);
+  const models=[...modelHints,...labeledModels].map(v=>mailFold(v).trim());const model=mailUnique(models);const modelMatches=!plates.length&&model?vehicles.filter(v=>mailFold(v.modele).trim()===model):[];
+  const vehicleId=matches.length===1?matches[0].id:modelMatches.length===1?modelMatches[0].id:'';
+  const vehicleHint=plate||mailUnique(modelHints)||mailUnique(labeledModels)||'';
+  const noYearDates=platform==='getaround'?lines.filter(x=>/^(?:lun|mar|mer|jeu|ven|sam|dim)\.?\s+\d{1,2}\s+[a-zéû.]+\s+à\s+\d{1,2}:\d{2}$/i.test(x)):[];
+  const warnings=[];
+  if(!platform)warnings.push('Plateforme à confirmer');if(!status)warnings.push('Statut à confirmer');if(!vehicleId)warnings.push('Véhicule à sélectionner');if(!start)warnings.push('Début à compléter');if(!end)warnings.push('Fin à compléter');if(!reference)warnings.push('Référence non reconnue (recommandée pour éviter les doublons)');
+  if(platform==='getaround'&&(!start||!end)&&noYearDates.length)warnings.push('Le corps Getaround ne donne pas l’année. Ajoute l’objet du message ou complète les dates manuellement.');
+  if(start&&end&&start>=end)warnings.push('Les horaires semblent inversés : vérifier les deux dates');
+  return {platform,status,vehicleId,vehicleHint,start,end,reference,warnings};
+}
+function mailFindExisting(parsed,rows){if(!parsed.platform||!parsed.reference)return null;const matches=rows.filter(r=>r.platform===parsed.platform&&r.reference&&r.reference.toLowerCase()===parsed.reference.toLowerCase());return matches.length===1?matches[0]:null;}
+
+let mailDraft=null;
+function bookingEmailClose(){mailDraft=null;document.getElementById('bookingEmailModal')?.classList.remove('open');const text=document.getElementById('bookingEmailText');if(text)text.value='';const subject=document.getElementById('bookingEmailSubject');if(subject)subject.value='';const preview=document.getElementById('bookingEmailPreview');if(preview){preview.hidden=true;preview.replaceChildren();}const err=document.getElementById('bookingEmailError');if(err)err.textContent='';const btn=document.getElementById('bookingEmailReview');if(btn)btn.disabled=true;}
+function bookingEmailOpen(){if(!isCurrentState(syncState)||!syncState.ready||syncState.conflict)return alert('Synchronisez la flotte avant d’importer.');if(!db.vehicles.length)return alert('Ajoutez d’abord un véhicule.');bookingEmailClose();document.getElementById('bookingEmailModal').classList.add('open');document.getElementById('bookingEmailText').focus();}
+function bookingEmailAnalyze(){
+  const text=document.getElementById('bookingEmailText').value.trim(),err=document.getElementById('bookingEmailError'),preview=document.getElementById('bookingEmailPreview'),btn=document.getElementById('bookingEmailReview');
+  err.textContent='';preview.hidden=true;btn.disabled=true;mailDraft=null;
+  if(!text)return void(err.textContent='Colle le texte d’un message de réservation.');
+  if(!isCurrentState(syncState)||!syncState.ready||syncState.conflict)return void(err.textContent='Synchronisation indisponible.');
+  const parsed=parseBookingEmail(text,db.vehicles,document.getElementById('bookingEmailSubject').value);const existing=mailFindExisting(parsed,bookings());
+  const v=db.vehicles.find(v=>v.id===parsed.vehicleId);const known=[['Plateforme',parsed.platform?bookingSources[parsed.platform]:'À choisir'],['Véhicule',v?`${v.modele} (${v.immat})`:parsed.vehicleHint?`${parsed.vehicleHint} — à sélectionner`:'À sélectionner'],['Début',parsed.start?parsed.start.replace('T',' à '):'À compléter'],['Fin',parsed.end?parsed.end.replace('T',' à '):'À compléter'],['Référence',parsed.reference||'Non reconnue'],['Statut',parsed.status==='confirmed'?'Confirmée':parsed.status==='cancelled'?'Annulée':'À confirmer']];
+  preview.innerHTML=`<h4 style="margin-bottom:8px;">Informations proposées</h4><dl>${known.map(([k,val])=>`<div><dt>${escapeHTML(k)}</dt><dd>${escapeHTML(val)}</dd></div>`).join('')}</dl>${existing?'<p style="color:#166534;margin-top:8px;">Une réservation avec cette référence existe : elle sera ouverte pour vérification, pas dupliquée.</p>':''}${parsed.warnings.length?`<p style="margin-top:8px;color:#92400e;">${escapeHTML(parsed.warnings.join(' · '))}</p>`:''}`;preview.hidden=false;
+  if(parsed.status==='cancelled'&&!existing){err.textContent='Annulation détectée mais aucune réservation correspondante. Vérifie la référence et ouvre le créneau existant manuellement ; aucune annulation ne sera créée automatiquement.';return;}
+  mailDraft={state:syncState,parsed,existingId:existing?.id||null,original:existing?JSON.stringify(existing):null};btn.disabled=false;
+}
+function bookingEmailReview(){
+  const d=mailDraft;if(!d||!isCurrentState(d.state)||!d.state.ready||d.state.conflict)return;
+  const existing=d.existingId?bookings().find(r=>r.id===d.existingId):null;
+  if(d.existingId&&(!existing||JSON.stringify(existing)!==d.original)){document.getElementById('bookingEmailError').textContent='Réservation modifiée sur un autre appareil. Relance l’analyse.';return;}
+  const p=d.parsed;bookingEmailClose();bookingOpen(existing?.id);
+  if(!bookingEdit||bookingEdit.state!==d.state)return;
+  bookingEdit.emailReview=true;
+  const value=(id,v)=>{document.getElementById(id).value=v;};
+  value('bookingPlatform',p.platform||existing?.platform||'');
+  value('bookingVehicle',p.vehicleId||existing?.vehicleId||'');
+  value('bookingStart',p.start||(existing?bookingLocal(existing.start):''));
+  value('bookingEnd',p.end||(existing?bookingLocal(existing.end):''));
+  value('bookingReference',p.reference||existing?.reference||'');
+  value('bookingStatus',p.status||'');
+  document.getElementById('bookingEmailConfirmWrap').style.display='grid';
+  document.getElementById('bookingEmailReviewConfirmed').checked=false;
+  document.getElementById('bookingModalTitle').textContent=existing?'Vérifier une réservation existante':'Vérifier la réservation importée';
+}
+for(const id of ['bookingEmailText','bookingEmailSubject'])document.getElementById(id).addEventListener('input',()=>{mailDraft=null;document.getElementById('bookingEmailReview').disabled=true;document.getElementById('bookingEmailPreview').hidden=true;document.getElementById('bookingEmailError').textContent='';});
 
 // ============================================================================
 // 11. DÉLÉGATION D'ÉVÉNEMENTS CENTRALISÉE (ROBUSTE CONTRE LES APOSTROPHES)
@@ -3449,6 +3610,10 @@ document.addEventListener("click", (e) => {
   const act = actionEl.dataset.action;
 
   switch (act) {
+    case "booking-email-open": bookingEmailOpen(); break;
+    case "booking-email-close": bookingEmailClose(); break;
+    case "booking-email-analyze": bookingEmailAnalyze(); break;
+    case "booking-email-review": bookingEmailReview(); break;
     case "booking-new": bookingOpen(); break;
     case "booking-edit": bookingOpen(actionEl.dataset.bookingId); break;
     case "booking-close": bookingClose(); break;

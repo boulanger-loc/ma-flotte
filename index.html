@@ -459,6 +459,12 @@
       <p id="bookingCloudStatus" aria-live="polite" style="margin-top:6px;font-size:.86rem;color:var(--muted);"></p>
       <button class="btn btn-outline" data-action="force-sync" style="margin-top:10px;">Synchroniser</button>
     </div>
+    <div class="card" id="bookingInboxCard">
+      <div class="booking-toolbar"><h3 style="margin:0;">📥 Réservations reçues par e-mail</h3><div class="booking-controls"><button class="btn btn-outline" data-action="booking-inbox-toggle" id="bookingInboxToggle">Voir traitées</button><button class="btn btn-outline" data-action="booking-inbox-refresh">Actualiser</button></div></div>
+      <p style="color:var(--muted);font-size:.87rem;margin:10px 0;">À vérifier avant ajout au planning. Les messages ne bloquent pas Turo ni Getaround. Après vérification et synchronisation, classez la notification.</p>
+      <p id="bookingInboxStatus" role="status" style="font-size:.86rem;color:var(--muted);margin:8px 0;"></p>
+      <div id="bookingInboxRows" class="booking-list"></div>
+    </div>
     <div class="card"><h3>Réservations de la semaine</h3><div id="bookingList" class="booking-list"></div></div>
   </section>
 
@@ -2147,6 +2153,7 @@ function showTab(tabId) {
 
   if (tabId === "admin") loadAdminUsers();
   else renderActiveView();
+  if (tabId === "planning") void bookingInboxLoad();
 }
 
 function changeYear(y) {
@@ -3455,7 +3462,7 @@ function renderBookingPlanning(){
   document.getElementById('bookingList').innerHTML=visible.length?visible.map(r=>`<article class="booking-item ${ids.has(r.id)?'conflict':''} ${r.status==='cancelled'?'cancelled':''}"><div><span class="booking-label ${r.platform}">${escapeHTML(bookingSources[r.platform])}</span> <span class="badge ${ids.has(r.id)?'badge-danger':r.status==='cancelled'?'badge-warn':'badge-ok'}">${ids.has(r.id)?'Conflit':escapeHTML(bookingStatusText(r))}</span><strong>${escapeHTML(bookingVehicleLabel(r.vehicleId,r.vehicleLabel))}</strong><p>${escapeHTML(bookingHuman.format(new Date(r.start)))} – ${escapeHTML(bookingHuman.format(new Date(r.end)))}</p>${r.reference?`<p>Réf. ${escapeHTML(r.reference)}</p>`:''}</div><button class="btn btn-outline" data-action="booking-edit" data-booking-id="${escapeHTML(r.id)}">Modifier</button></article>`).join(''):'<p style="color:var(--muted);">Aucun créneau sur cette semaine.</p>';
 }
 function bookingNavigate(delta){bookingWeekStart=delta===0?bookingMonday(bookingToday()):bookingDatePlus(bookingWeekStart,delta*7);renderBookingPlanning();}
-function bookingReset(){bookingClose();bookingEmailClose();bookingFilter='all';bookingWeekStart=bookingMonday(bookingToday());}
+function bookingReset(){bookingClose();bookingEmailClose();bookingInboxReset();bookingFilter='all';bookingWeekStart=bookingMonday(bookingToday());}
 document.getElementById('bookingForm').addEventListener('submit',bookingSave);
 document.getElementById('bookingForm').addEventListener('change',e=>{if(!['bookingAcknowledge','bookingEmailReviewConfirmed'].includes(e.target.id)){document.getElementById('bookingEmailReviewConfirmed').checked=false;document.getElementById('bookingAcknowledge').checked=false;document.getElementById('bookingConfirmConflict').style.display='none';bookingSetError('');}});
 
@@ -3579,8 +3586,12 @@ function bookingEmailReview(){
   const d=mailDraft;if(!d||!isCurrentState(d.state)||!d.state.ready||d.state.conflict)return;
   const existing=d.existingId?bookings().find(r=>r.id===d.existingId):null;
   if(d.existingId&&(!existing||JSON.stringify(existing)!==d.original)){document.getElementById('bookingEmailError').textContent='Réservation modifiée sur un autre appareil. Relance l’analyse.';return;}
-  const p=d.parsed;bookingEmailClose();bookingOpen(existing?.id);
-  if(!bookingEdit||bookingEdit.state!==d.state)return;
+  const p=d.parsed;bookingEmailClose();bookingOpenParsed(p,existing,d.state);
+}
+function bookingOpenParsed(p,existing,state){
+  if(!isCurrentState(state)||!state.ready||state.conflict)return;
+  bookingOpen(existing?.id);
+  if(!bookingEdit||bookingEdit.state!==state)return;
   bookingEdit.emailReview=true;
   const value=(id,v)=>{document.getElementById(id).value=v;};
   value('bookingPlatform',p.platform||existing?.platform||'');
@@ -3594,6 +3605,89 @@ function bookingEmailReview(){
   document.getElementById('bookingModalTitle').textContent=existing?'Vérifier une réservation existante':'Vérifier la réservation importée';
 }
 for(const id of ['bookingEmailText','bookingEmailSubject'])document.getElementById(id).addEventListener('input',()=>{mailDraft=null;document.getElementById('bookingEmailReview').disabled=true;document.getElementById('bookingEmailPreview').hidden=true;document.getElementById('bookingEmailError').textContent='';});
+
+// ============================================================================
+// BOÎTE DE RÉCEPTION — seules les métadonnées sont lues, jamais le contenu Gmail.
+// ============================================================================
+let inboxRows=[], inboxReviewed=false, inboxEpoch=0, inboxLoading=false, inboxState=null;
+function bookingInboxLocal(value){
+  if(typeof value!=='string'||!/^20\d\d-\d\d-\d\dT\d\d:\d\d(?::00(?:\.0+)?)?$/.test(value))return '';
+  const local=value.slice(0,16);try{bookingUTC(local);return local;}catch{return '';}
+}
+function bookingInboxParsed(row,vehicles){
+  const matches=row.vehicle_plate?vehicles.filter(v=>mailPlate(v.immat)===row.vehicle_plate):
+    row.vehicle_model?vehicles.filter(v=>mailFold(v.modele).trim()===mailFold(row.vehicle_model).trim()):[];
+  return {platform:row.platform,status:row.event_status,reference:row.external_reference,
+    vehicleId:matches.length===1?matches[0].id:'',vehicleHint:row.vehicle_plate||row.vehicle_model||'',
+    start:bookingInboxLocal(row.start_local),end:bookingInboxLocal(row.end_local)};
+}
+function bookingInboxStatus(text){const node=document.getElementById('bookingInboxStatus');if(node)node.textContent=text;}
+function bookingInboxReset(){
+  inboxEpoch++;inboxRows=[];inboxReviewed=false;inboxLoading=false;inboxState=null;
+  document.getElementById('bookingInboxRows')?.replaceChildren();
+  bookingInboxStatus('');
+  const b=document.getElementById('bookingInboxToggle');if(b)b.textContent='Voir traitées';
+}
+function bookingInboxRender(){
+  const target=document.getElementById('bookingInboxRows');if(!target)return;
+  const toggle=document.getElementById('bookingInboxToggle');toggle.textContent=inboxReviewed?'Voir à vérifier':'Voir traitées';
+  if(!isCurrentState(inboxState)){target.replaceChildren();return;}
+  if(!inboxRows.length){target.innerHTML='<p style="color:var(--muted);">Aucune notification '+(inboxReviewed?'traitée':'à vérifier')+'.</p>';return;}
+  target.innerHTML=inboxRows.map(row=>{
+    const p=bookingInboxParsed(row,db.vehicles);const existing=mailFindExisting(p,bookings());
+    const vehicle=db.vehicles.find(v=>v.id===p.vehicleId);
+    const label=vehicle?bookingVehicleLabel(vehicle.id,''):p.vehicleHint||'Véhicule à sélectionner';
+    const date=v=>v?v.replace('T',' à '):'À compléter';
+    const status=p.status==='cancelled'?'Annulation':'Confirmation';
+    const details=existing?'Référence déjà au planning — vérifier':p.status==='cancelled'?'Aucune réservation correspondante. Vérifier dans Gmail.':!vehicle?'Véhicule à sélectionner':'À vérifier';
+    const blocked=p.status==='cancelled'&&!existing;
+    return `<article class="booking-item"><div><span class="booking-label ${escapeHTML(p.platform)}">${escapeHTML(bookingSources[p.platform]||'Plateforme')}</span> <span class="badge ${p.status==='cancelled'?'badge-warn':'badge-ok'}">${status}</span><strong>${escapeHTML(label)}</strong><p>${escapeHTML(date(p.start))} – ${escapeHTML(date(p.end))}</p><p>Réf. ${escapeHTML(p.reference)} · ${escapeHTML(details)}</p></div><div style="display:flex;flex-direction:column;gap:6px;align-items:stretch;">${!inboxReviewed?`<button class="btn btn-primary" data-action="booking-inbox-review" data-inbox-id="${escapeHTML(row.id)}" ${blocked?'disabled':''}>Vérifier</button>`:''}<button class="btn btn-outline" data-action="booking-inbox-class" data-inbox-id="${escapeHTML(row.id)}">${inboxReviewed?'Rouvrir':'Classer'}</button></div></article>`;
+  }).join('');
+}
+async function bookingInboxLoad(){
+  const state=syncState;if(!sb||!isCurrentState(state)||!state.ready)return;
+  // A stale request may not render another account or the wrong queue.
+  if(inboxLoading&&inboxState===state)return;
+  const epoch=++inboxEpoch,reviewed=inboxReviewed;
+  inboxLoading=true;inboxState=state;bookingInboxStatus('Actualisation…');
+  try{
+    const {data,error}=await sb.from('booking_inbox').select('id,platform,external_reference,event_status,vehicle_plate,vehicle_model,start_local,end_local,received_at,reviewed').eq('owner_id',state.uid).eq('reviewed',reviewed).order('received_at',{ascending:false}).order('id',{ascending:false}).limit(100);
+    if(epoch!==inboxEpoch||!isCurrentState(state))return;
+    if(error||!Array.isArray(data))throw new Error('Inbox unavailable');
+    inboxRows=data;bookingInboxRender();
+    bookingInboxStatus(data.length===100?'100 dernières notifications affichées.':data.length+' notification(s) '+(reviewed?'traitée(s).':'à vérifier.'));
+  }catch{
+    if(epoch===inboxEpoch&&isCurrentState(state)){inboxRows=[];bookingInboxRender();bookingInboxStatus('Boîte de réception indisponible. Réessayez avec Actualiser.');}
+  }finally{if(epoch===inboxEpoch)inboxLoading=false;}
+}
+function bookingInboxToggle(){
+  inboxEpoch++;inboxLoading=false;inboxReviewed=!inboxReviewed;inboxRows=[];bookingInboxRender();void bookingInboxLoad();
+}
+function bookingInboxReview(id){
+  const state=syncState;if(!isCurrentState(inboxState)||!state.ready||state.conflict||inboxReviewed)return;
+  const row=inboxRows.find(x=>x.id===id);if(!row||row.reviewed)return;
+  const p=bookingInboxParsed(row,db.vehicles);
+  // A reference identifies a booking uniquely. Never create an orphan cancellation.
+  const matches=bookings().filter(r=>r.platform===p.platform&&r.reference===p.reference);
+  if(matches.length>1)return alert('Plusieurs réservations correspondent. Corrigez le doublon dans le planning.');
+  const existing=matches[0];
+  if(p.status==='cancelled'&&!existing)return alert('Vérifiez la réservation originale dans Gmail avant toute annulation.');
+  bookingOpenParsed(p,existing,state);
+}
+async function bookingInboxClass(id){
+  const state=syncState;if(!isCurrentState(inboxState)||!state.ready)return;
+  const row=inboxRows.find(x=>x.id===id);if(!row)return;
+  const next=!row.reviewed;
+  if(next&&!confirm('Classer cette notification ? Cela ne modifie pas le planning. Vous pourrez la rouvrir dans les notifications traitées.'))return;
+  try{
+    const {data,error}=await sb.from('booking_inbox').update({reviewed:next}).eq('id',row.id).eq('owner_id',state.uid).eq('reviewed',row.reviewed).select('id').maybeSingle();
+    if(!isCurrentState(state))return;
+    if(error||!data)throw new Error('Review update failed');
+    inboxEpoch++;inboxLoading=false;await bookingInboxLoad();
+  }catch{if(isCurrentState(state))bookingInboxStatus('Impossible de modifier la notification. Actualisez puis réessayez.');}
+}
+// Refresh only while the planning is visible. No timer changes reservations.
+setInterval(()=>{if(activeTabId==='planning'&&!document.hidden)void bookingInboxLoad();},30000);
 
 // ============================================================================
 // 11. DÉLÉGATION D'ÉVÉNEMENTS CENTRALISÉE (ROBUSTE CONTRE LES APOSTROPHES)
@@ -3610,6 +3704,10 @@ document.addEventListener("click", (e) => {
   const act = actionEl.dataset.action;
 
   switch (act) {
+    case "booking-inbox-refresh": void bookingInboxLoad(); break;
+    case "booking-inbox-toggle": bookingInboxToggle(); break;
+    case "booking-inbox-review": bookingInboxReview(actionEl.dataset.inboxId); break;
+    case "booking-inbox-class": void bookingInboxClass(actionEl.dataset.inboxId); break;
     case "booking-email-open": bookingEmailOpen(); break;
     case "booking-email-close": bookingEmailClose(); break;
     case "booking-email-analyze": bookingEmailAnalyze(); break;

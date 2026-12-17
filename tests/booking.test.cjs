@@ -1,0 +1,18 @@
+const {readFileSync}=require('node:fs');
+const vm=require('node:vm');
+const assert=require('node:assert/strict');
+const {test}=require('node:test');
+const html=readFileSync(__dirname+'/../index.html','utf8');
+const src=html.slice(html.indexOf('const bookingZone ='),html.indexOf("document.getElementById('bookingForm').addEventListener('submit',bookingSave)"));
+const context=vm.createContext({Intl,db:{vehicles:[],reservations:[]}});vm.runInContext(src,context);
+const run=s=>vm.runInContext(s,context);
+const reservation=(id,vehicleId,start,end,platform='turo',status='confirmed')=>({id,vehicleId,vehicleLabel:'Clio TEST',platform,start,end,status,reference:''});
+const samples=[reservation('a','v1','2026-12-17T09:00:00.000Z','2026-12-17T12:00:00.000Z'),reservation('b','v1','2026-12-17T11:00:00.000Z','2026-12-17T14:00:00.000Z','getaround'),reservation('c','v1','2026-12-17T12:00:00.000Z','2026-12-17T13:00:00.000Z'),reservation('d','v2','2026-12-17T10:00:00.000Z','2026-12-17T13:00:00.000Z'),reservation('e','v1','2026-12-17T10:00:00.000Z','2026-12-17T11:00:00.000Z','manual','cancelled')];context.samples=samples;
+test('France hiver et été : UTC correct',()=>{assert.equal(run(`bookingUTC('2026-12-17T10:00')`),'2026-12-17T09:00:00.000Z');assert.equal(run(`bookingUTC('2026-07-17T10:00')`),'2026-07-17T08:00:00.000Z')});
+test('heures DST ambiguës ou inexistantes refusées',()=>{assert.throws(()=>run(`bookingUTC('2026-03-29T02:30')`));assert.throws(()=>run(`bookingUTC('2026-10-25T02:30')`));assert.throws(()=>run(`bookingUTC('2026-02-31T12:00')`))});
+test('détection chevauchement Turo/Getaround',()=>assert.equal(run('bookingOverlap(samples[0],samples[1])'),true));
+test('pas de faux conflit : fin = début, autre véhicule, annulée ou même réservation',()=>{for(const i of [0,2,3,4])assert.equal(run(`bookingOverlap(samples[0],samples[${i}])`),false)});
+test('paires de conflits uniques',()=>assert.equal(run('bookingPairs(samples).length'),2));
+test('validation UTC, dates inversées, plateforme inconnue et identifiant dupliqué',()=>{assert.equal(run('bookingValidArray(samples)'),true);assert.equal(run('bookingValidArray([samples[0],samples[0]])'),false);assert.equal(run('bookingValid({...samples[0],end:samples[0].start})'),false);assert.equal(run('bookingValid({...samples[0],platform:"unsafe"})'),false)});
+test('semaine française lundi et changement de mois',()=>{assert.equal(run(`bookingMonday('2026-12-20')`),'2026-12-14');assert.equal(run(`bookingDatePlus('2026-12-31',1)`),'2027-01-01')});
+test('créneau de fin de journée exclu du jour suivant',()=>{assert.equal(run(`bookingRange('2026-12-17T12:00:00.000Z','2026-12-18T00:00:00.000Z',samples[0])`),false)});

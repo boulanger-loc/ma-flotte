@@ -675,7 +675,6 @@ let adminUsersCache = [];
 let realtimeChannel = null;
 let activeTabId = "dashboard";
 let dirtyTabs = new Set(["dashboard", "details", "depenses", "rentabilite"]);
-let lastLocalSaveTs = 0;
 
 const MOIS = ["Janvier", "Février", "Mars", "Avril", "Mai", "Juin", "Juillet", "Août", "Septembre", "Octobre", "Novembre", "Décembre"];
 
@@ -751,7 +750,13 @@ function setCloudStatus(txt) {
 }
 
 function showAuthModal(initialErrorMsg = "") {
-  if (document.getElementById("authScreen")) return;
+  if (document.getElementById("authScreen")) {
+    if (initialErrorMsg) {
+      const msg = document.getElementById("authMsg");
+      if (msg) { msg.style.display = "block"; msg.style.color = "#dc2626"; msg.innerText = initialErrorMsg; }
+    }
+    return;
+  }
   const masque = document.createElement("div");
   masque.id = "authScreen";
   masque.className = "auth-overlay";
@@ -865,173 +870,353 @@ function showResetPasswordModal() {
     } else {
       msgEl.style.color = "#166534";
       msgEl.innerText = "Mot de passe modifié avec succès !";
-      setTimeout(() => document.getElementById("resetScreen")?.remove(), 1000);
+      setTimeout(() => { void logoutUser("Mot de passe modifié. Reconnectez-vous.", true); }, 1000);
     }
   };
 }
 
 async function verifyUserProfile(user) {
-  if (!sb || !user) return { active: true, admin: false };
-  const { data, error } = await sb
-    .from("profiles")
-    .select("is_active, is_admin")
-    .eq("id", user.id)
-    .maybeSingle();
-
-  if (error) return { active: true, admin: false };
-  if (!data) {
-    await sb.from("profiles").insert({ id: user.id, email: user.email, is_active: true, is_admin: false });
-    return { active: true, admin: false };
-  }
-  return { active: data.is_active !== false, admin: data.is_admin === true };
+  if (!sb || !user) throw new Error("Session absente.");
+  const { data, error } = await sb.from("profiles").select("is_active, is_admin").eq("id", user.id).maybeSingle();
+  if (error || !data) throw new Error("Impossible de vérifier les droits du compte. Réessayez.");
+  return { active: data.is_active === true, admin: data.is_admin === true };
 }
 
-async function logoutUser(reasonMsg = "") {
-  if (realtimeChannel && sb) sb.removeChannel(realtimeChannel);
-  isCurrentUserAdmin = false;
+let sessionEpoch = 0;
+let initializingUserId = null;
+let syncState = null;
+let recoveryMode = false;
+let logoutReason = "";
+
+function emptyFlotte() {
+  return { year: new Date().getFullYear(), vehicles: [], mensuel: {} };
+}
+function validFlotte(value) {
+  return !!value && typeof value === "object" && Number.isInteger(value.year) &&
+    Array.isArray(value.vehicles) && !!value.mensuel && typeof value.mensuel === "object" && !Array.isArray(value.mensuel);
+}
+function isCurrentState(state) {
+  return !!state && syncState === state && currentUser?.id === state.uid;
+}
+function draftKey(uid) {
+  return "flotte_test_data_" + uid + ":draft-v2";
+}
+function readDraft(uid) {
+  try {
+    const raw = localStorage.getItem(draftKey(uid));
+    if (!raw) return null;
+    const draft = JSON.parse(raw);
+    if (!validFlotte(draft.data) || typeof draft.exists !== "boolean" ||
+        (draft.version !== null && typeof draft.version !== "string")) {
+      throw new Error("Brouillon invalide");
+    }
+    return draft;
+  } catch (error) {
+    // Ne jamais effacer un brouillon que nous ne savons pas lire.
+    throw new Error("Impossible de relire le brouillon local. Conservez les données de ce navigateur.");
+  }
+}
+function persistDraft(state) {
+  if (!isCurrentState(state)) return false;
+  try {
+    if (state.pending) {
+      localStorage.setItem(draftKey(state.uid), JSON.stringify({
+        exists: state.exists, version: state.version, conflict: state.conflict, data: db
+      }));
+    } else {
+      localStorage.removeItem(draftKey(state.uid));
+      // Une copie synchronisée ne doit plus rester dans un ancien cache.
+      localStorage.removeItem(getStorageKey());
+    }
+    return true;
+  } catch (error) {
+    setCloudStatus("⚠️ Stockage local indisponible — exportez votre sauvegarde JSON");
+    return false;
+  }
+}
+function showSessionControls(admin, user) {
+  isCurrentUserAdmin = admin;
   const adminBtn = document.getElementById("navAdminBtn");
-  if (adminBtn) adminBtn.style.display = "none";
-  if (sb) await sb.auth.signOut();
-  db = { year: new Date().getFullYear(), vehicles: [], mensuel: {} };
+  if (adminBtn) adminBtn.style.display = admin ? "flex" : "none";
+  const emailEl = document.getElementById("userEmailDisplay");
+  if (emailEl) emailEl.innerText = user ? (admin ? "🛡️ " : "👤 ") + (user.email || "") : "";
+  if (!admin) {
+    adminUsersCache = [];
+    const table = document.getElementById("adminUsersTable");
+    const kpis = document.getElementById("adminKpis");
+    if (table) table.innerHTML = "";
+    if (kpis) kpis.innerHTML = "";
+    if (activeTabId === "admin") showTab("dashboard");
+  }
+}
+function clearSession() {
+  ++sessionEpoch;
+  initializingUserId = null;
+  clearTimeout(syncTimer);
+  syncTimer = null;
+  if (syncState?.ready) persistDraft(syncState);
+  const channel = realtimeChannel;
+  realtimeChannel = null;
+  if (channel && sb) void sb.removeChannel(channel);
+  syncState = null;
+  currentUser = null;
+  adminUsersCache = [];
+  showSessionControls(false, null);
+  db = emptyFlotte();
   markAllDirty();
-  renderActiveView();
-  if (reasonMsg) {
-    document.getElementById("authScreen")?.remove();
-    showAuthModal(reasonMsg);
+  showTab("dashboard");
+  setCloudStatus("🔒 Déconnecté");
+}
+async function logoutUser(reasonMsg = "", forced = false) {
+  if (!forced && syncState?.pending) {
+    if (!confirm("Des modifications locales ne sont pas encore synchronisées. Télécharger une sauvegarde JSON avant de vous déconnecter ?")) return;
+    backupJSON();
+  }
+  logoutReason = reasonMsg;
+  recoveryMode = false;
+  clearSession();
+  document.getElementById("resetScreen")?.remove();
+  showAuthModal(reasonMsg);
+  try {
+    if (sb) { const result = await sb.auth.signOut({ scope: "local" }); if (result?.error) throw result.error; }
+  } catch (error) {
+    showAuthModal("Déconnexion locale effectuée. Vérifiez votre connexion.");
   }
 }
-
+function setSyncConflict(state) {
+  if (!isCurrentState(state)) return;
+  state.conflict = true;
+  state.pending = true;
+  clearTimeout(syncTimer);
+  if (persistDraft(state)) setCloudStatus("⚠️ Conflit de synchronisation — brouillon conservé. Cliquez sur Synchroniser.");
+}
+function scheduleCloudSave(state) {
+  clearTimeout(syncTimer);
+  if (!isCurrentState(state) || state.conflict || !state.pending) return;
+  syncTimer = setTimeout(() => { void pushToCloud(); }, 1500);
+}
 async function pushToCloud() {
-  if (!sb || !currentUser) return;
+  const state = syncState;
+  if (!sb || !isCurrentState(state) || !state.ready || state.busy || state.reading || state.conflict || !state.pending) return;
+  state.busy = true;
+  const sequence = state.sequence;
+  let saved = false;
   setCloudStatus("⏳ Enregistrement Cloud...");
-  lastLocalSaveTs = Date.now();
-  const { error } = await sb
-    .from("flotte_sync")
-    .upsert({ id: currentUser.id, data: db, updated_at: new Date().toISOString() });
-
-  if (error) {
-    setCloudStatus("⚠️ Erreur Cloud : " + error.message);
-  } else {
-    const heure = new Date().toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" });
-    setCloudStatus(`☁️ Synchronisé (${heure})`);
+  try {
+    const snapshot = JSON.parse(JSON.stringify(db));
+    // Utiliser la version connue pour une écriture conditionnelle, y compris si
+    // deux appareils ont lu la même flotte. Une version différente ne s'écrase pas.
+    const previousMs = state.version == null ? 0 : Date.parse(state.version);
+    const nextVersion = new Date(Math.max(Date.now(), Number.isFinite(previousMs) ? previousMs + 1 : 0)).toISOString();
+    let result;
+    if (state.exists) {
+      let request = sb.from("flotte_sync").update({ data: snapshot, updated_at: nextVersion }).eq("id", state.uid);
+      request = state.version === null ? request.is("updated_at", null) : request.eq("updated_at", state.version);
+      result = await request.select("updated_at").maybeSingle();
+    } else {
+      result = await sb.from("flotte_sync").insert({ id: state.uid, data: snapshot, updated_at: nextVersion }).select("updated_at").single();
+    }
+    if (!isCurrentState(state)) return;
+    if (result.error) {
+      if (!state.exists && result.error.code === "23505") setSyncConflict(state);
+      else {
+        if (persistDraft(state)) setCloudStatus("⚠️ Sauvegarde Cloud refusée ou indisponible — brouillon conservé");
+      }
+      return;
+    }
+    if (!result.data) return setSyncConflict(state);
+    state.exists = true;
+    state.version = result.data.updated_at;
+    state.pending = state.sequence !== sequence;
+    saved = true;
+    const persisted = persistDraft(state);
+    if (persisted) {
+      setCloudStatus(state.pending ? "⏳ Modifications en attente" : "☁️ Synchronisé (" + new Date().toLocaleTimeString("fr-FR", {hour:"2-digit",minute:"2-digit"}) + ")");
+    }
+  } catch (error) {
+    if (isCurrentState(state)) {
+      if (persistDraft(state)) setCloudStatus("⚠️ Cloud indisponible — brouillon conservé");
+    }
+  } finally {
+    state.busy = false;
+    if (isCurrentState(state) && saved && state.pending && !state.conflict) scheduleCloudSave(state);
   }
 }
-
-async function loadFromCloud() {
-  if (!sb || !currentUser) {
-    setCloudStatus("💻 Mode local uniquement");
-    return;
-  }
+async function loadFromCloud({ initial = false, resolveConflict = false } = {}) {
+  const state = syncState;
+  if (!sb || !isCurrentState(state) || state.busy || state.reading || (state.pending && !resolveConflict && !initial)) return false;
+  state.reading = true;
+  const sequence = state.sequence;
   setCloudStatus("☁️ Chargement de votre flotte...");
-  const { data, error } = await sb
-    .from("flotte_sync")
-    .select("data, updated_at")
-    .eq("id", currentUser.id)
-    .maybeSingle();
-
-  if (error) {
-    setCloudStatus("⚠️ Cloud hors-ligne : " + error.message);
-    return;
-  }
-
-  if (data && data.data && Array.isArray(data.data.vehicles)) {
-    db = data.data;
-    localStorage.setItem(getStorageKey(), JSON.stringify(db));
+  try {
+    const { data, error } = await sb.from("flotte_sync").select("data, updated_at").eq("id", state.uid).maybeSingle();
+    if (!isCurrentState(state)) return false;
+    if (error) throw new Error("Lecture Cloud indisponible");
+    if (data && !validFlotte(data.data)) throw new Error("Format Cloud invalide; aucun écrasement effectué");
+    if (state.sequence !== sequence) return false;
+    const remoteExists = !!data;
+    const remoteVersion = data?.updated_at ?? null;
+    if (initial) {
+      let draft = readDraft(state.uid);
+      // Ancien cache : ne jamais l'écraser sans comparaison avec le Cloud.
+      if (!draft) {
+        const legacyRaw = localStorage.getItem(getStorageKey());
+        if (legacyRaw) {
+          const legacy = JSON.parse(legacyRaw);
+          if (!validFlotte(legacy)) throw new Error("Ancienne sauvegarde locale invalide. Conservez-la.");
+          if (!data || JSON.stringify(legacy) !== JSON.stringify(data.data)) {
+            draft = { exists: remoteExists, version: remoteVersion, conflict: true, data: legacy };
+          }
+        }
+      }
+      if (draft) {
+        db = draft.data;
+        state.exists = draft.exists;
+        state.version = draft.version;
+        state.pending = true;
+        state.ready = true;
+        if (draft.conflict || state.exists !== remoteExists || state.version !== remoteVersion) setSyncConflict(state);
+      } else {
+        db = data ? data.data : emptyFlotte();
+        state.exists = remoteExists;
+        state.version = remoteVersion;
+        state.ready = true;
+      }
+    } else {
+      db = data ? data.data : emptyFlotte();
+      state.exists = remoteExists;
+      state.version = remoteVersion;
+      state.pending = false;
+      state.conflict = false;
+      state.ready = true;
+    }
+    if (!state.conflict && persistDraft(state)) {
+      setCloudStatus(state.pending ? "⏳ Brouillon restauré — synchronisation en attente" : "☁️ Synchronisé");
+    }
     markAllDirty();
     renderActiveView();
-    const heure = new Date(data.updated_at).toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" });
-    setCloudStatus(`☁️ Synchronisé (${heure})`);
-  } else {
-    db = JSON.parse(localStorage.getItem(getStorageKey())) || { year: new Date().getFullYear(), vehicles: [], mensuel: {} };
+    if (state.pending && !state.conflict) scheduleCloudSave(state);
+    return true;
+  } catch (error) {
+    if (isCurrentState(state)) setCloudStatus("⚠️ Lecture Cloud impossible : " + error.message);
+    return false;
+  } finally {
+    state.reading = false;
+    if (isCurrentState(state) && state.ready && state.pending && !state.conflict) scheduleCloudSave(state);
+  }
+}
+async function forceSyncNow() {
+  const state = syncState;
+  if (!isCurrentState(state)) return;
+  if (state.conflict) {
+    if (!confirm("Une autre version existe dans le Cloud. Télécharger d’abord votre brouillon local en JSON, puis charger la dernière version Cloud ? Vous pourrez comparer le fichier avant de réimporter des données.")) return;
+    backupJSON();
+    if (await loadFromCloud({resolveConflict:true})) showToast("✅ Version Cloud chargée; brouillon exporté");
+  } else if (state.pending) {
     await pushToCloud();
-    markAllDirty();
-    renderActiveView();
+  } else {
+    await loadFromCloud();
   }
 }
-
-function forceSyncNow() {
-  if (db.vehicles.length > 0) pushToCloud();
-  else loadFromCloud();
-  showToast("🔄 Synchronisation lancée");
-}
-
 function saveDB() {
-  if (!currentUser) return;
-  lastLocalSaveTs = Date.now();
-  localStorage.setItem(getStorageKey(), JSON.stringify(db));
-  if (sb) {
-    clearTimeout(syncTimer);
-    syncTimer = setTimeout(pushToCloud, 1500);
-  }
+  const state = syncState;
+  if (!isCurrentState(state) || !state.ready) return;
+  state.sequence++;
+  state.pending = true;
+  if (persistDraft(state)) setCloudStatus(state.conflict ? "⚠️ Conflit — brouillon conservé" : "⏳ Modifications en attente");
+  scheduleCloudSave(state);
 }
-
 function subscribeRealtime() {
-  if (!sb || !currentUser) return;
-  if (realtimeChannel) sb.removeChannel(realtimeChannel);
-  realtimeChannel = sb.channel(`flotte-${currentUser.id}`)
-    .on("postgres_changes", { event: "*", schema: "public", table: "flotte_sync", filter: `id=eq.${currentUser.id}` }, payload => {
-      // Anti-écho : ignorer si la mise à jour provient de cet onglet il y a moins de 2.5s
-      if (Date.now() - lastLocalSaveTs < 2500) return;
-      if (payload.new && payload.new.data) {
-        db = payload.new.data;
-        localStorage.setItem(getStorageKey(), JSON.stringify(db));
-        markAllDirty();
-        renderActiveView();
-        setCloudStatus("🔄 Mis à jour en direct");
-      }
+  const state = syncState;
+  if (!sb || !isCurrentState(state)) return;
+  if (realtimeChannel) void sb.removeChannel(realtimeChannel);
+  realtimeChannel = sb.channel("flotte-" + state.uid)
+    .on("postgres_changes", { event: "*", schema: "public", table: "flotte_sync", filter: "id=eq." + state.uid }, () => {
+      // Ne jamais remplacer en mémoire un brouillon ou une sauvegarde en cours.
+      if (isCurrentState(state) && !state.pending && !state.busy && !state.reading) void loadFromCloud();
     })
-    .on("postgres_changes", { event: "UPDATE", schema: "public", table: "profiles", filter: `id=eq.${currentUser.id}` }, payload => {
-      if (payload.new && payload.new.is_active === false) {
-        logoutUser("⛔ Votre compte vient d'être désactivé par l'administrateur.");
-      }
+    .on("postgres_changes", { event: "UPDATE", schema: "public", table: "profiles", filter: "id=eq." + state.uid }, payload => {
+      if (!isCurrentState(state)) return;
+      if (payload.new?.is_active === false) void logoutUser("⛔ Votre compte vient d’être désactivé.", true);
+      else if (typeof payload.new?.is_admin === "boolean") showSessionControls(payload.new.is_admin === true, currentUser);
     })
     .subscribe();
 }
-
-if (sb) {
-  sb.auth.onAuthStateChange(async (event, session) => {
-    if (event === "PASSWORD_RECOVERY") {
-      showResetPasswordModal();
+async function handleAuthEvent(event, session) {
+  if (event === "PASSWORD_RECOVERY") {
+    clearSession();
+    recoveryMode = true;
+    showResetPasswordModal();
+    return;
+  }
+  if (!session?.user) {
+    recoveryMode = false;
+    clearSession();
+    showAuthModal(logoutReason);
+    logoutReason = "";
+    return;
+  }
+  if (recoveryMode) return;
+  const user = session.user;
+  // SIGNED_IN peut être émis lors d'un retour sur l'onglet, et TOKEN_REFRESHED
+  // périodiquement. Ne jamais réinitialiser une flotte déjà ouverte.
+  if (initializingUserId === user.id) return;
+  if (currentUser?.id === user.id && syncState?.ready) {
+    const state = syncState;
+    try {
+      const rights = await verifyUserProfile(user);
+      if (!isCurrentState(state)) return;
+      if (!rights.active) return void logoutUser("⛔ Votre compte est désactivé.", true);
+      showSessionControls(rights.admin, user);
+    } catch (error) {
+      if (isCurrentState(state)) void logoutUser(error.message, true);
+    }
+    return;
+  }
+  clearSession();
+  showAuthModal("Vérification de votre compte...");
+  initializingUserId = user.id;
+  const epoch = sessionEpoch;
+  try {
+    const rights = await verifyUserProfile(user);
+    if (epoch !== sessionEpoch) return;
+    if (!rights.active) return void logoutUser("⛔ Votre compte est désactivé. Contactez l’administrateur.", true);
+    currentUser = user;
+    syncState = { uid: user.id, exists: false, version: null, pending: false, ready: false, busy: false, reading: false, conflict: false, sequence: 0 };
+    if (!await loadFromCloud({initial:true})) {
+      if (epoch === sessionEpoch) void logoutUser("Impossible de charger votre flotte. Réessayez sans risque d’écrasement.", true);
       return;
     }
-    if (session && session.user) {
-      const status = await verifyUserProfile(session.user);
-      if (!status.active) {
-        await logoutUser("⛔ Votre compte est désactivé. Contactez l'administrateur.");
-        return;
-      }
-
-      currentUser = session.user;
-      isCurrentUserAdmin = status.admin;
-
-      const adminBtn = document.getElementById("navAdminBtn");
-      if (adminBtn) adminBtn.style.display = isCurrentUserAdmin ? "flex" : "none";
-
-      document.getElementById("authScreen")?.remove();
-      const emailEl = document.getElementById("userEmailDisplay");
-      if (emailEl) emailEl.innerText = (isCurrentUserAdmin ? "🛡️ " : "👤 ") + currentUser.email;
-
-      db = JSON.parse(localStorage.getItem(getStorageKey())) || { year: new Date().getFullYear(), vehicles: [], mensuel: {} };
-      markAllDirty();
-      renderActiveView();
-      loadFromCloud();
-      subscribeRealtime();
-      if (isCurrentUserAdmin) loadAdminUsers();
-    } else {
-      currentUser = null;
-      isCurrentUserAdmin = false;
-      const emailEl = document.getElementById("userEmailDisplay");
-      if (emailEl) emailEl.innerText = "";
-      showAuthModal();
-    }
+    if (epoch !== sessionEpoch) return;
+    showSessionControls(rights.admin, user);
+    document.getElementById("authScreen")?.remove();
+    subscribeRealtime();
+    if (rights.admin) void loadAdminUsers();
+  } catch (error) {
+    if (epoch === sessionEpoch) void logoutUser(error.message, true);
+  } finally {
+    if (epoch === sessionEpoch) initializingUserId = null;
+  }
+}
+if (sb) {
+  sb.auth.onAuthStateChange((event, session) => {
+    // Pas d'appel Supabase asynchrone sous le verrou interne d'Auth.
+    setTimeout(() => { void handleAuthEvent(event, session); }, 0);
   });
 }
+window.addEventListener("beforeunload", event => {
+  if (syncState?.pending) { event.preventDefault(); event.returnValue = ""; }
+});
+window.addEventListener("online", () => {
+  if (syncState?.pending && !syncState.conflict) void pushToCloud();
+});
 
 // ============================================================================
 // 1B. BACK-OFFICE ADMINISTRATION DES UTILISATEURS
 // ============================================================================
 async function loadAdminUsers() {
   if (!sb || !isCurrentUserAdmin) return;
+  const state = syncState;
   const tableEl = document.getElementById("adminUsersTable");
   if (tableEl) tableEl.innerHTML = `<tbody><tr><td style="text-align:center;padding:20px;">Chargement des utilisateurs...</td></tr></tbody>`;
 
@@ -1040,8 +1225,9 @@ async function loadAdminUsers() {
     sb.from("flotte_sync").select("id, data, updated_at")
   ]);
 
-  if (profRes.error) {
-    if (tableEl) tableEl.innerHTML = `<tbody><tr><td style="color:#c00000;padding:16px;">Erreur SQL : ${escapeHTML(profRes.error.message)}</td></tr></tbody>`;
+  if (!isCurrentState(state) || !isCurrentUserAdmin) return;
+  if (profRes.error || syncRes.error) {
+    if (tableEl) tableEl.innerHTML = `<tbody><tr><td style="color:#c00000;padding:16px;">Erreur SQL : ${escapeHTML((profRes.error || syncRes.error).message)}</td></tr></tbody>`;
     return;
   }
 
@@ -2957,21 +3143,28 @@ function backupJSON() {
 }
 
 function restoreJSON(event) {
+  const state = syncState;
   const file = event.target.files[0];
   if (!file) return;
   const reader = new FileReader();
   reader.onload = e => {
     try {
-      db = JSON.parse(e.target.result);
+      const imported = JSON.parse(e.target.result);
+      if (!validFlotte(imported)) throw new Error("Structure de flotte invalide");
+      if (!isCurrentState(state) || !state.ready || state.conflict) throw new Error("Synchronisation indisponible ou conflit");
+      if (!confirm("Cette restauration remplace les données de votre flotte. Télécharger une sauvegarde JSON de la version actuelle avant de continuer ?")) return;
+      backupJSON();
+      db = imported;
       saveDB();
       markAllDirty();
       renderActiveView();
       showToast("✅ Base restaurée avec succès");
     } catch (err) {
-      alert("Fichier JSON invalide.");
+      alert("Restauration refusée : " + err.message);
     }
   };
   reader.readAsText(file);
+  event.target.value = "";
 }
 
 function exportCSV() {
@@ -3073,8 +3266,8 @@ document.addEventListener("input", (e) => {
 });
 
 if (!sb) {
-  setCloudStatus("💻 Mode local (Supabase non configuré)");
-  renderActiveView(true);
+  setCloudStatus("⚠️ Supabase indisponible");
+  showAuthModal("Connexion indisponible. Rechargez la page.");
 }
 </script>
 </body>

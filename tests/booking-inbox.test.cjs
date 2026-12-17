@@ -1,0 +1,18 @@
+const {readFileSync}=require('node:fs');const vm=require('node:vm');const assert=require('node:assert/strict');const {test}=require('node:test');
+const html=readFileSync(__dirname+'/../index.html','utf8');
+const env={Intl,setInterval(){},document:{getElementById(){return {replaceChildren(){},textContent:'',innerHTML:''};}},alert(){env.alerted=true},bookingOpenParsed(...args){env.opened=args},db:{vehicles:[],reservations:[]},syncState:{uid:'test',ready:true},isCurrentState(s){return s===env.syncState}};
+const ctx=vm.createContext(env);
+vm.runInContext(html.slice(html.indexOf('const bookingZone ='),html.indexOf('let bookingWeekStart=')),ctx);
+vm.runInContext(html.slice(html.indexOf('function mailFold('),html.indexOf('let mailDraft=null;')),ctx);
+vm.runInContext(html.slice(html.indexOf('let inboxRows=[]'),html.indexOf('// 11. DÉLÉGATION')),ctx);
+const base={id:'fake',platform:'getaround',event_status:'confirmed',external_reference:'9990000123',vehicle_plate:'AA123BB',vehicle_model:'Clio Test',start_local:'2026-12-20T09:00:00',end_local:'2026-12-20T12:00:00',reviewed:false};
+const parse=(r,v)=>{ctx.r=r;ctx.v=v;return vm.runInContext('bookingInboxParsed(r,v)',ctx)};
+const vehicles=[{id:'one',immat:'AA-123-BB',modele:'Clio Test'},{id:'two',immat:'CC-222-DD',modele:'Clio Test'}];
+test('mapping exact plate overrides ambiguous model',()=>{const p=parse(base,vehicles);assert.equal(p.vehicleId,'one');assert.equal(p.start,'2026-12-20T09:00');assert.equal(p.end,'2026-12-20T12:00');});
+test('unknown plate does not guess model',()=>assert.equal(parse({...base,vehicle_plate:'XX999XX'},vehicles).vehicleId,''));
+test('missing plate and ambiguous model must be selected manually',()=>assert.equal(parse({...base,vehicle_plate:null},vehicles).vehicleId,''));
+test('sole exact model can match',()=>assert.equal(parse({...base,vehicle_plate:null},[vehicles[0]]).vehicleId,'one'));
+test('dates incomplete, impossible, ambiguous or timezone-tagged are blank',()=>{for(const dt of [null,'2026-03-29T02:30:00','2026-10-25T02:30:00','2026-02-31T10:00:00','2026-12-20T09:00:00Z'])assert.equal(parse({...base,start_local:dt},vehicles).start,'');});
+test('cancellation never opens new booking without a matched reference',()=>{ctx.row={...base,event_status:'cancelled'};ctx.opened=null;ctx.alerted=false;vm.runInContext('inboxState=syncState;inboxRows=[row];bookingInboxReview(row.id)',ctx);assert.equal(ctx.opened,null);assert.equal(ctx.alerted,true);});
+test('stale session may not open a queue item',()=>{ctx.row=base;ctx.opened=null;vm.runInContext('inboxState={uid:"previous"};inboxRows=[row];bookingInboxReview(row.id)',ctx);assert.equal(ctx.opened,null);});
+test('queue confirmation opens review only, not a reservation',()=>{ctx.row=base;ctx.opened=null;vm.runInContext('inboxState=syncState;inboxRows=[row];bookingInboxReview(row.id)',ctx);assert.equal(ctx.opened[0].reference,base.external_reference);assert.equal(ctx.db.reservations.length,0);});

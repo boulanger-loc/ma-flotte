@@ -24,6 +24,7 @@ function harness() {
   let timer=0,queue=new Map();const doc={getElementById:()=>null};
   const c=vm.createContext({sb,network,document:doc,window:{addEventListener:(k,fn)=>events[k]=fn},localStorage:{getItem:get,setItem:(k,v)=>local.set(k,v),removeItem:k=>local.delete(k)},setTimeout:(fn)=>{queue.set(++timer,fn);return timer},clearTimeout:id=>queue.delete(id),confirm:()=>true,log:[],setCloudStatus:s=>c.log.push(s),showAuthModal:s=>c.log.push(s),showResetPasswordModal:()=>{},showToast:()=>{},showTab:()=>{},renderActiveView:()=>{},markAllDirty:()=>{},backupJSON:()=>{},loadAdminUsers:async()=>{}});
   vm.runInContext('let currentUser=null, isCurrentUserAdmin=false, adminUsersCache=[], realtimeChannel=null, activeTabId="dashboard", syncTimer=null, db={year:2026, vehicles:[], mensuel:{}}; function getStorageKey(){return "flotte_test_data_"+(currentUser?.id||"guest")}',c);
+  vm.runInContext(html.slice(html.indexOf('const bookingZone ='),html.indexOf('let bookingWeekStart=')),c);
   vm.runInContext(code,c);
   return {c,network,local,queue,eval:s=>vm.runInContext(s,c),state:()=>vm.runInContext('syncState',c),data:()=>vm.runInContext('db',c),signIn:()=>vm.runInContext('handleAuthEvent("SIGNED_IN",{user:{id:"u1",email:"fictif@example.invalid"}})',c)};
 }
@@ -58,6 +59,12 @@ async function check(name,fn){await fn();console.log('PASS',name);}
  });
  await check('mise à jour temps réel n’efface pas de brouillon',async()=>{
    let h=harness();h.network.row={data:make('A'),updated_at:version};await h.signIn();h.eval('db.vehicles[0].modele="B";saveDB()');h.network.row={data:make('C'),updated_at:'2026-01-02T10:00:00.000Z'};h.network.callbacks.flotte_sync({new:h.network.row});assert.equal(h.data().vehicles[0].modele,'B');
+ });
+ await check('planning : sauvegarde des réservations et lecture sur un second appareil',async()=>{
+   let h=harness();h.network.row={data:make('A'),updated_at:version};await h.signIn();h.eval('db.reservations=[{id:"test",vehicleId:"fictif",vehicleLabel:"Clio",platform:"turo",status:"confirmed",start:"2026-12-17T09:00:00.000Z",end:"2026-12-17T10:00:00.000Z",reference:""}];saveDB()');await h.eval('pushToCloud()');assert.equal(h.network.row.data.reservations.length,1);let phone=harness();phone.network.row=h.network.row;await phone.signIn();assert.equal(phone.data().reservations[0].id,'test');
+ });
+ await check('planning : une réservation concurrente non synchronisée conserve le brouillon',async()=>{
+   let h=harness();h.network.row={data:make('A'),updated_at:version};await h.signIn();h.eval('db.reservations=[{id:"local",vehicleId:"fictif",vehicleLabel:"Clio",platform:"getaround",status:"confirmed",start:"2026-12-17T09:00:00.000Z",end:"2026-12-17T10:00:00.000Z",reference:""}];saveDB()');h.network.row={data:{...make('A'),reservations:[{...h.data().reservations[0],id:"remote"}]},updated_at:'2026-12-17T08:01:00.000Z'};await h.eval('pushToCloud()');assert(h.state().conflict);assert.equal(h.network.row.data.reservations[0].id,'remote');assert.equal(JSON.parse(h.local.get('flotte_test_data_u1:draft-v2')).data.reservations[0].id,'local');
  });
  await check('ancienne copie locale traitée comme conflit',async()=>{
    let h=harness();h.network.row={data:make('A'),updated_at:version};h.local.set('flotte_test_data_u1',JSON.stringify(make('X')));await h.signIn();assert(h.state().conflict);assert.equal(h.data().vehicles[0].modele,'X');assert.equal(h.network.writes,0);

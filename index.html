@@ -285,6 +285,48 @@
     .m-nav-item span.ico { font-size: 1.25rem; }
     .m-nav-item.active { color: var(--primary); font-weight: 700; }
   }
+  /* Planning centralisé */
+  .booking-toolbar {display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:16px;}
+  .booking-toolbar .btn {min-height:44px;font-size:.95rem;}
+  .booking-controls {display:flex;gap:8px;align-items:center;flex-wrap:wrap;}
+  .booking-controls input,.booking-controls select,.booking-form input,.booking-form select {font-size:1rem;padding:10px;border:1px solid var(--border);border-radius:8px;background:#fff;min-width:0;max-width:100%;}
+  .booking-week {font-size:1.03rem;font-weight:700;color:var(--primary);}
+  .booking-stats {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin:12px 0;}
+  .booking-stat {padding:15px;background:white;border:1px solid var(--border);border-radius:10px;display:grid;gap:6px;}
+  .booking-stat strong {font-size:1.65rem;color:var(--primary);}
+  .booking-stat span {font-size:.9rem;color:var(--muted);}
+  .booking-stat.conflict strong {color:#b91c1c;}
+  .booking-calendar-wrap {overflow:auto;border:1px solid var(--border);border-radius:10px;margin-top:12px;}
+  .booking-calendar {border-collapse:separate;border-spacing:0;width:100%;min-width:860px;table-layout:fixed;background:white;}
+  .booking-calendar th,.booking-calendar td {border-right:1px solid var(--border);border-bottom:1px solid var(--border);padding:8px;text-align:left;vertical-align:top;}
+  .booking-calendar th {background:#f8fafc;color:var(--primary);font-size:.9rem;}
+  .booking-calendar th:first-child,.booking-calendar td:first-child {position:sticky;left:0;z-index:2;background:#f8fafc;width:145px;overflow-wrap:anywhere;}
+  .booking-calendar td {height:76px;font-size:.85rem;}
+  .booking-calendar .booking-today {background:#e8f4ff;}
+  .booking-chip {display:block;width:100%;padding:7px;border:0;border-left:4px solid currentColor;border-radius:6px;text-align:left;margin:2px 0 5px;cursor:pointer;overflow-wrap:anywhere;font-weight:650;font-size:.82rem;}
+  .booking-chip.turo,.booking-label.turo {color:#653095;background:#f3e8ff;}
+  .booking-chip.getaround,.booking-label.getaround {color:#075985;background:#e0f2fe;}
+  .booking-chip.manual,.booking-label.manual {color:#475569;background:#e2e8f0;}
+  .booking-chip.booking-conflict {outline:2px solid #dc2626;color:#991b1b;background:#fee2e2;}
+  .booking-label {font-size:.85rem;border-radius:6px;padding:4px 8px;display:inline-block;font-weight:700;}
+  .booking-legend {display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:.9rem;}
+  .booking-list {display:grid;gap:10px;margin-top:14px;}
+  .booking-item {display:grid;grid-template-columns:1fr auto;align-items:center;gap:12px;padding:14px;border:1px solid var(--border);border-radius:10px;}
+  .booking-item.conflict {border-color:#fca5a5;background:#fff7f7;}
+  .booking-item.cancelled {opacity:.72;}
+  .booking-item strong {display:block;font-size:1rem;margin:5px 0;overflow-wrap:anywhere;}
+  .booking-item p {font-size:.9rem;color:#475569;margin:4px 0;overflow-wrap:anywhere;}
+  .booking-item .btn {min-height:42px;font-size:.9rem;}
+  .booking-alert {padding:13px;border:1px solid #fecaca;border-radius:9px;color:#991b1b;background:#fff1f2;font-size:.95rem;margin-bottom:12px;}
+  .booking-alert[hidden] {display:none;}
+  .booking-alert ul {padding-left:20px;margin-top:8px;}
+  .booking-form {display:grid;gap:12px;}
+  .booking-form label {display:grid;gap:5px;font-weight:600;font-size:.95rem;}
+  .booking-form .booking-date-fields {display:grid;grid-template-columns:1fr 1fr;gap:10px;}
+  #bookingModal {z-index:150;}
+  #bookingModal .modal {max-width:560px;max-height:92dvh;overflow:auto;}
+  #bookingFormError {color:#991b1b;white-space:pre-wrap;font-size:.9rem;}
+  @media(max-width:950px){.booking-toolbar{align-items:flex-start;} .booking-calendar-wrap{max-width:100%;} .booking-stats{gap:7px;} .booking-stat{padding:10px;} .booking-stat span{font-size:.8rem;} .booking-stat strong{font-size:1.25rem;} .booking-item{grid-template-columns:1fr;} .booking-item .btn{width:100%;} .booking-date-fields{grid-template-columns:1fr!important;} .m-nav-item{padding:4px 4px;flex:1;min-width:0;} .m-nav-item span:last-child{font-size:.7rem;} body:has(#planning.active) .fab-expense{display:none;}}
 </style>
 </head>
 <body>
@@ -304,6 +346,7 @@
   </div>
 
   <button class="nav-btn active" data-tab="dashboard"><span>📊 Tableau de Bord</span></button>
+  <button class="nav-btn" data-tab="planning"><span>📆 Planning réservations</span></button>
   <button class="nav-btn" data-tab="details"><span>📅 Détails Mensuels</span></button>
   <button class="nav-btn" data-tab="depenses">
     <span>🔧 Dépenses & Entretien</span>
@@ -326,6 +369,7 @@
 <!-- Barre de navigation rapide mobile (en bas) -->
 <nav class="mobile-bottom-nav">
   <button class="m-nav-item active" data-tab="dashboard"><span class="ico">📊</span><span>Bord</span></button>
+  <button class="m-nav-item" data-tab="planning"><span class="ico">📆</span><span>Planning</span></button>
   <button class="m-nav-item" data-tab="details"><span class="ico">📅</span><span>Mois</span></button>
   <button class="m-nav-item" data-tab="depenses"><span class="ico">🔧</span><span>Frais</span></button>
   <button class="m-nav-item" data-tab="rentabilite"><span class="ico">💰</span><span>ROI</span></button>
@@ -392,6 +436,24 @@
         </div>
       </div>
     </div>
+  </section>
+
+  <section id="planning" class="section">
+    <div class="header-bar"><div><h2>Planning des réservations</h2><p style="font-size:.92rem;color:var(--muted);margin-top:5px;">Créneaux saisis manuellement · Heure de Paris</p></div><button class="btn btn-primary" data-action="booking-new">+ Nouvelle réservation</button></div>
+    <div class="booking-stats" id="bookingStats"></div>
+    <div class="booking-alert" id="bookingAlerts" role="status" hidden></div>
+    <div class="card">
+      <div class="booking-toolbar">
+        <div class="booking-controls"><button class="btn btn-outline" data-action="booking-prev" aria-label="Semaine précédente">Préc.</button><span id="bookingWeek" class="booking-week"></span><button class="btn btn-outline" data-action="booking-next" aria-label="Semaine suivante">Suiv.</button><button class="btn btn-outline" data-action="booking-today">Aujourd’hui</button></div>
+        <div class="booking-controls"><label for="bookingVehicleFilter" style="font-size:.9rem;">Véhicule</label><select id="bookingVehicleFilter"><option value="all">Toute la flotte</option></select></div>
+      </div>
+      <div class="booking-legend"><span class="booking-label turo">Turo</span><span class="booking-label getaround">Getaround</span><span class="booking-label manual">Indisponibilité</span><span class="badge badge-danger">Conflit</span></div>
+      <div id="bookingCalendar" class="booking-calendar-wrap" tabindex="0" aria-label="Calendrier de la semaine, défilement horizontal"></div>
+      <p style="margin-top:12px;font-size:.85rem;color:var(--muted);">Les créneaux occupés ici ne bloquent pas encore les plateformes externes.</p>
+      <p id="bookingCloudStatus" aria-live="polite" style="margin-top:6px;font-size:.86rem;color:var(--muted);"></p>
+      <button class="btn btn-outline" data-action="force-sync" style="margin-top:10px;">Synchroniser</button>
+    </div>
+    <div class="card"><h3>Réservations de la semaine</h3><div id="bookingList" class="booking-list"></div></div>
   </section>
 
   <!-- 2. DÉTAILS MENSUELS -->
@@ -546,6 +608,22 @@
     </div>
   </section>
 </main>
+
+<div class="modal-backdrop" id="bookingModal">
+  <div class="modal" role="dialog" aria-modal="true" aria-labelledby="bookingModalTitle">
+    <h3 id="bookingModalTitle">Nouvelle réservation</h3>
+    <form class="booking-form" id="bookingForm">
+      <label>Véhicule<select id="bookingVehicle" required></select></label>
+      <label>Plateforme<select id="bookingPlatform" required><option value="getaround">Getaround</option><option value="turo">Turo</option><option value="manual">Indisponibilité manuelle</option></select></label>
+      <div class="booking-date-fields"><label>Début (heure de Paris)<input id="bookingStart" type="datetime-local" required></label><label>Fin (heure de Paris)<input id="bookingEnd" type="datetime-local" required></label></div>
+      <label>Référence (facultative)<input id="bookingReference" type="text" maxlength="120" placeholder="N° de réservation ou motif"></label>
+      <label>Statut<select id="bookingStatus"><option value="confirmed">Confirmée</option><option value="cancelled">Annulée</option></select></label>
+      <div id="bookingFormError" role="alert"></div>
+      <label id="bookingConfirmConflict" style="font-weight:500;display:none;"><span><input id="bookingAcknowledge" type="checkbox" style="width:auto;"> Je souhaite conserver ce créneau malgré le conflit détecté.</span></label>
+      <div class="modal-actions"><button class="btn btn-outline" type="button" data-action="booking-close">Fermer</button><button class="btn btn-success" type="submit">Enregistrer</button></div>
+    </form>
+  </div>
+</div>
 
 <!-- MODAL AJOUT VÉHICULE -->
 <div class="modal-backdrop" id="addModal">
@@ -753,6 +831,8 @@ function initDynamicSelectors() {
 function setCloudStatus(txt) {
   const el = document.getElementById("cloudStatus");
   if (el) el.innerText = txt;
+  const planningStatus = document.getElementById("bookingCloudStatus");
+  if (planningStatus) planningStatus.textContent = txt;
 }
 
 function showAuthModal(initialErrorMsg = "") {
@@ -899,7 +979,8 @@ function emptyFlotte() {
 }
 function validFlotte(value) {
   return !!value && typeof value === "object" && Number.isInteger(value.year) &&
-    Array.isArray(value.vehicles) && !!value.mensuel && typeof value.mensuel === "object" && !Array.isArray(value.mensuel);
+    Array.isArray(value.vehicles) && !!value.mensuel && typeof value.mensuel === "object" && !Array.isArray(value.mensuel) &&
+    (value.reservations === undefined || bookingValidArray(value.reservations));
 }
 function isCurrentState(state) {
   return !!state && syncState === state && currentUser?.id === state.uid;
@@ -971,6 +1052,7 @@ function clearSession() {
   adminUsersCache = [];
   showSessionControls(false, null);
   db = emptyFlotte();
+  if (typeof bookingReset === "function") bookingReset();
   markAllDirty();
   showTab("dashboard");
   setCloudStatus("🔒 Déconnecté");
@@ -2061,7 +2143,8 @@ function renderActiveView(forceCurrent = false) {
 
   renderAlerts();
 
-  if (activeTabId === "dashboard" && (forceCurrent || dirtyTabs.has("dashboard"))) {
+  if (activeTabId === "planning") { renderBookingPlanning(); }
+  else if (activeTabId === "dashboard" && (forceCurrent || dirtyTabs.has("dashboard"))) {
     renderDashboard();
     dirtyTabs.delete("dashboard");
   } else if (activeTabId === "details" && (forceCurrent || dirtyTabs.has("details"))) {
@@ -3206,6 +3289,8 @@ function restoreJSON(event) {
       if (!isCurrentState(state) || !state.ready || state.conflict) throw new Error("Synchronisation indisponible ou conflit");
       if (!confirm("Cette restauration remplace les données de votre flotte. Télécharger une sauvegarde JSON de la version actuelle avant de continuer ?")) return;
       backupJSON();
+      // Un ancien export financier ne doit pas supprimer le planning ajouté ensuite.
+      if (imported.reservations === undefined && db.reservations !== undefined) imported.reservations = db.reservations;
       db = imported;
       saveDB();
       markAllDirty();
@@ -3238,6 +3323,118 @@ function exportCSV() {
 }
 
 // ============================================================================
+// ============================================================================
+// PLANNING — horaires Europe/Paris, créneaux [début, fin), sauvegarde cloud de flotte
+// ============================================================================
+const bookingZone = 'Europe/Paris';
+const bookingParts = new Intl.DateTimeFormat('fr-CA',{timeZone:bookingZone,year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hourCycle:'h23'});
+const bookingHuman = new Intl.DateTimeFormat('fr-FR',{timeZone:bookingZone,dateStyle:'short',timeStyle:'short'});
+const bookingDayFmt = new Intl.DateTimeFormat('fr-FR',{timeZone:'UTC',weekday:'short',day:'numeric',month:'short'});
+const bookingSources = Object.freeze({turo:'Turo',getaround:'Getaround',manual:'Indisponibilité'});
+function bookingLocal(iso) {
+  const p = Object.fromEntries(bookingParts.formatToParts(new Date(iso)).map(x=>[x.type,x.value]));
+  return `${p.year}-${p.month}-${p.day}T${p.hour}:${p.minute}`;
+}
+function bookingUTC(value) {
+  if (!/^20\d\d-\d\d-\d\dT\d\d:\d\d$/.test(value)) throw new Error('Date ou heure invalide.');
+  const n=Date.parse(value+'Z');
+  if (!Number.isFinite(n)) throw new Error('Date ou heure invalide.');
+  // En France métropolitaine (2020–2099), UTC+1 ou +2. Les heures ambiguës ou inexistantes sont refusées.
+  const matches=[1,2].map(h=>new Date(n-h*3600000).toISOString()).filter(iso=>bookingLocal(iso)===value);
+  if(matches.length!==1) throw new Error('Cette heure est ambiguë ou inexistante (changement d’heure). Choisissez une autre heure.');
+  return matches[0];
+}
+function bookingDatePlus(day, n){const d=new Date(day+'T12:00:00Z');d.setUTCDate(d.getUTCDate()+n);return d.toISOString().slice(0,10);}
+function bookingMonday(day){const d=new Date(day+'T12:00:00Z');return bookingDatePlus(day,-((d.getUTCDay()+6)%7));}
+function bookingToday(){return bookingLocal(Date.now()).slice(0,10);}
+function bookingValid(r){
+  return !!r&&typeof r==='object'&&typeof r.id==='string'&&r.id.length>0&&r.id.length<=100&&typeof r.vehicleId==='string'&&r.vehicleId.length>0&&r.vehicleId.length<=200&&typeof r.vehicleLabel==='string'&&r.vehicleLabel.length<=300&&Object.hasOwn(bookingSources,r.platform)&&['confirmed','cancelled'].includes(r.status)&&typeof r.start==='string'&&typeof r.end==='string'&&/^20\d\d-\d\d-\d\dT\d\d:\d\d:00\.000Z$/.test(r.start)&&/^20\d\d-\d\d-\d\dT\d\d:\d\d:00\.000Z$/.test(r.end)&&Number.isFinite(Date.parse(r.start))&&Number.isFinite(Date.parse(r.end))&&new Date(r.start).toISOString()===r.start&&new Date(r.end).toISOString()===r.end&&r.start<r.end&&typeof r.reference==='string'&&r.reference.length<=120;
+}
+function bookingValidArray(rs){return Array.isArray(rs)&&rs.every(bookingValid)&&new Set(rs.map(r=>r.id)).size===rs.length;}
+function bookingOverlap(a,b){return a.id!==b.id&&a.vehicleId===b.vehicleId&&a.status==='confirmed'&&b.status==='confirmed'&&a.start<b.end&&b.start<a.end;}
+function bookingPairs(rows){
+  const groups=new Map(),out=[];
+  for(const r of rows)if(r.status==='confirmed'){if(!groups.has(r.vehicleId))groups.set(r.vehicleId,[]);groups.get(r.vehicleId).push(r);}
+  for(const group of groups.values()){
+    group.sort((a,b)=>a.start.localeCompare(b.start));let open=[];
+    for(const r of group){open=open.filter(x=>x.end>r.start);for(const x of open)if(bookingOverlap(x,r))out.push([x,r]);open.push(r);}
+  }
+  return out;
+}
+function bookings(){return db.reservations||[];}
+function bookingVehicleLabel(id, fallback){const v=db.vehicles.find(v=>v.id===id);return v?`${v.modele||'Véhicule'} (${v.immat||'sans plaque'})`:fallback+' — hors flotte';}
+function bookingStatusText(r){return r.status==='cancelled'?'Annulée':r.platform==='manual'?'Indisponible':'Confirmée';}
+let bookingWeekStart=bookingMonday(bookingToday());
+let bookingFilter='all';
+let bookingEdit=null;
+function bookingClose(){bookingEdit=null;document.getElementById('bookingModal')?.classList.remove('open');}
+function bookingSetError(text){document.getElementById('bookingFormError').textContent=text;}
+function bookingOpen(id){
+  if(!isCurrentState(syncState)||!syncState.ready||syncState.conflict)return alert('Synchronisez la flotte avant de modifier le planning.');
+  const r=id?bookings().find(x=>x.id===id):null;
+  if(id&&!r)return;
+  if(!db.vehicles.length&&!r)return alert('Ajoutez d’abord un véhicule à la flotte.');
+  const sel=document.getElementById('bookingVehicle');
+  sel.replaceChildren();
+  for(const v of db.vehicles)sel.add(new Option(`${v.modele} (${v.immat||'sans plaque'})`,v.id));
+  if(r&&!db.vehicles.some(v=>v.id===r.vehicleId))sel.add(new Option(r.vehicleLabel+' — hors flotte',r.vehicleId));
+  sel.value=r?.vehicleId||(bookingFilter!=='all'?bookingFilter:db.vehicles[0]?.id);
+  sel.disabled=!!r&&!db.vehicles.some(v=>v.id===r.vehicleId)&&!db.vehicles.length;
+  const day=bookingWeekStart<=bookingToday()&&bookingToday()<bookingDatePlus(bookingWeekStart,7)?bookingToday():bookingWeekStart;
+  document.getElementById('bookingModalTitle').textContent=r?'Modifier le créneau':'Nouvelle réservation';
+  document.getElementById('bookingPlatform').value=r?.platform||'getaround';
+  document.getElementById('bookingStart').value=r?bookingLocal(r.start):day+'T09:00';
+  document.getElementById('bookingEnd').value=r?bookingLocal(r.end):day+'T18:00';
+  document.getElementById('bookingReference').value=r?.reference||'';
+  document.getElementById('bookingStatus').value=r?.status||'confirmed';
+  bookingSetError('');document.getElementById('bookingAcknowledge').checked=false;document.getElementById('bookingConfirmConflict').style.display='none';
+  bookingEdit={state:syncState,id:r?.id||null,original:r?JSON.stringify(r):null};
+  document.getElementById('bookingModal').classList.add('open');sel.focus();
+}
+function bookingSave(e){
+  e.preventDefault();
+  const ctx=bookingEdit;if(!ctx||!isCurrentState(ctx.state)||!ctx.state.ready||ctx.state.conflict)return bookingSetError('Synchronisation indisponible : votre formulaire est conservé.');
+  const existing=ctx.id?bookings().find(x=>x.id===ctx.id):null;
+  if(ctx.id&&(!existing||JSON.stringify(existing)!==ctx.original))return bookingSetError('Ce créneau a changé sur un autre appareil. Fermez puis rouvrez le formulaire.');
+  const read=id=>document.getElementById(id).value;
+  const vehicleId=read('bookingVehicle');const v=db.vehicles.find(x=>x.id===vehicleId);
+  if(!v&&(!existing||existing.vehicleId!==vehicleId))return bookingSetError('Un véhicule valide est nécessaire.');
+  let r;
+  try{r={id:existing?.id||crypto.randomUUID(),vehicleId,vehicleLabel:v?`${v.modele} (${v.immat||'sans plaque'})`:existing.vehicleLabel,platform:read('bookingPlatform'),start:bookingUTC(read('bookingStart')),end:bookingUTC(read('bookingEnd')),status:read('bookingStatus'),reference:read('bookingReference').trim()};if(!bookingValid(r))throw new Error('Vérifiez les dates : la fin doit être strictement après le début.');}catch(error){return bookingSetError(error.message);}
+  const duplicate=r.reference&&bookings().some(x=>x.id!==r.id&&x.platform===r.platform&&x.platform!=='manual'&&x.reference&&x.reference.toLowerCase()===r.reference.toLowerCase());
+  if(duplicate)return bookingSetError('Cette référence de réservation existe déjà sur cette plateforme. Modifiez le créneau existant.');
+  const conflicts=bookings().filter(x=>bookingOverlap(r,x));
+  if(conflicts.length&&!document.getElementById('bookingAcknowledge').checked){document.getElementById('bookingConfirmConflict').style.display='block';return bookingSetError(`Conflit avec ${conflicts.length} créneau(x) : ${conflicts.map(x=>bookingSources[x.platform]+' du '+bookingHuman.format(new Date(x.start))).join(', ')}. Vérifiez les disponibilités des plateformes.`);}
+  db.reservations=[...bookings().filter(x=>x.id!==r.id),r]; saveDB();bookingWeekStart=bookingMonday(bookingLocal(r.start).slice(0,10));bookingClose();renderBookingPlanning();showToast('Créneau enregistré localement — synchronisation en cours');
+}
+function bookingRange(start,end,r){return r.start<end&&r.end>start;}
+function renderBookingPlanning(){
+  const cal=document.getElementById('bookingCalendar');if(!cal)return;
+  const sel=document.getElementById('bookingVehicleFilter');
+  const vs=db.vehicles.map(v=>({id:v.id,label:`${v.modele} (${v.immat||'sans plaque'})`}));
+  for(const r of bookings())if(!vs.some(v=>v.id===r.vehicleId))vs.push({id:r.vehicleId,label:r.vehicleLabel+' — hors flotte'});
+  if(bookingFilter!=='all'&&!vs.some(v=>v.id===bookingFilter))bookingFilter='all';
+  sel.replaceChildren(new Option('Toute la flotte','all'));
+  for(const v of vs)sel.add(new Option(v.label,v.id));sel.value=bookingFilter;
+  const all=bookings();const pairs=bookingPairs(all);const ids=new Set(pairs.flatMap(p=>p.map(r=>r.id)));
+  let start,end;try{start=bookingUTC(bookingWeekStart+'T00:00');end=bookingUTC(bookingDatePlus(bookingWeekStart,7)+'T00:00');}catch{return;}
+  const visible=all.filter(r=>(bookingFilter==='all'||r.vehicleId===bookingFilter)&&bookingRange(start,end,r)).sort((a,b)=>a.start.localeCompare(b.start));
+  const active=visible.filter(r=>r.status==='confirmed');const weekPairs=pairs.filter(p=>(bookingFilter==='all'||p[0].vehicleId===bookingFilter)&&Math.max(Date.parse(p[0].start),Date.parse(p[1].start),Date.parse(start))<Math.min(Date.parse(p[0].end),Date.parse(p[1].end),Date.parse(end)));
+  document.getElementById('bookingWeek').textContent=`${bookingDayFmt.format(new Date(bookingWeekStart+'T12:00Z'))} – ${bookingDayFmt.format(new Date(bookingDatePlus(bookingWeekStart,6)+'T12:00Z'))}`;
+  document.getElementById('bookingStats').innerHTML=`<div class="booking-stat"><strong>${active.filter(r=>r.platform!=='manual').length}</strong><span>Réservations confirmées</span></div><div class="booking-stat"><strong>${active.filter(r=>r.platform==='manual').length}</strong><span>Indisponibilités</span></div><div class="booking-stat conflict"><strong>${weekPairs.length}</strong><span>Conflits cette semaine</span></div>`;
+  const banner=document.getElementById('bookingAlerts');banner.hidden=!weekPairs.length;
+  banner.innerHTML=weekPairs.length?`<strong>Attention : ${weekPairs.length} chevauchement(s) détecté(s).</strong><ul>${weekPairs.map(([a,b])=>`<li>${escapeHTML(bookingVehicleLabel(a.vehicleId,a.vehicleLabel))} : ${escapeHTML(bookingSources[a.platform])} / ${escapeHTML(bookingSources[b.platform])} — ${escapeHTML(bookingHuman.format(new Date(Math.max(Date.parse(a.start),Date.parse(b.start)))))}</li>`).join('')}</ul>`:'';
+  const days=Array.from({length:7},(_,i)=>bookingDatePlus(bookingWeekStart,i));
+  const rows=vs.filter(v=>bookingFilter==='all'||v.id===bookingFilter);
+  cal.innerHTML=rows.length?`<table class="booking-calendar"><thead><tr><th scope="col">Véhicule</th>${days.map(d=>`<th scope="col" class="${d===bookingToday()?'booking-today':''}">${escapeHTML(bookingDayFmt.format(new Date(d+'T12:00Z')))}</th>`).join('')}</tr></thead><tbody>${rows.map(v=>`<tr><th scope="row">${escapeHTML(v.label)}</th>${days.map(d=>{const s=bookingUTC(d+'T00:00'),e=bookingUTC(bookingDatePlus(d,1)+'T00:00');return `<td class="${d===bookingToday()?'booking-today':''}">${active.filter(r=>r.vehicleId===v.id&&bookingRange(s,e,r)).map(r=>`<button class="booking-chip ${r.platform} ${ids.has(r.id)?'booking-conflict':''}" data-action="booking-edit" data-booking-id="${escapeHTML(r.id)}">${ids.has(r.id)?'⚠ ':''}${escapeHTML(bookingSources[r.platform])}<br>${escapeHTML(r.start>=s?bookingLocal(r.start).slice(11):'00:00')}–${escapeHTML(r.end<e?bookingLocal(r.end).slice(11):'24:00')}</button>`).join('')}</td>`;}).join('')}</tr>`).join('')}</tbody></table>`:`<p style="padding:16px;">Ajoutez un véhicule avant de créer une réservation.</p>`;
+  document.getElementById('bookingList').innerHTML=visible.length?visible.map(r=>`<article class="booking-item ${ids.has(r.id)?'conflict':''} ${r.status==='cancelled'?'cancelled':''}"><div><span class="booking-label ${r.platform}">${escapeHTML(bookingSources[r.platform])}</span> <span class="badge ${ids.has(r.id)?'badge-danger':r.status==='cancelled'?'badge-warn':'badge-ok'}">${ids.has(r.id)?'Conflit':escapeHTML(bookingStatusText(r))}</span><strong>${escapeHTML(bookingVehicleLabel(r.vehicleId,r.vehicleLabel))}</strong><p>${escapeHTML(bookingHuman.format(new Date(r.start)))} – ${escapeHTML(bookingHuman.format(new Date(r.end)))}</p>${r.reference?`<p>Réf. ${escapeHTML(r.reference)}</p>`:''}</div><button class="btn btn-outline" data-action="booking-edit" data-booking-id="${escapeHTML(r.id)}">Modifier</button></article>`).join(''):'<p style="color:var(--muted);">Aucun créneau sur cette semaine.</p>';
+}
+function bookingNavigate(delta){bookingWeekStart=delta===0?bookingMonday(bookingToday()):bookingDatePlus(bookingWeekStart,delta*7);renderBookingPlanning();}
+function bookingReset(){bookingClose();bookingFilter='all';bookingWeekStart=bookingMonday(bookingToday());}
+document.getElementById('bookingForm').addEventListener('submit',bookingSave);
+document.getElementById('bookingForm').addEventListener('change',e=>{if(e.target.id!=='bookingAcknowledge'){document.getElementById('bookingAcknowledge').checked=false;document.getElementById('bookingConfirmConflict').style.display='none';bookingSetError('');}});
+
+// ============================================================================
 // 11. DÉLÉGATION D'ÉVÉNEMENTS CENTRALISÉE (ROBUSTE CONTRE LES APOSTROPHES)
 // ============================================================================
 document.addEventListener("click", (e) => {
@@ -3252,6 +3449,12 @@ document.addEventListener("click", (e) => {
   const act = actionEl.dataset.action;
 
   switch (act) {
+    case "booking-new": bookingOpen(); break;
+    case "booking-edit": bookingOpen(actionEl.dataset.bookingId); break;
+    case "booking-close": bookingClose(); break;
+    case "booking-prev": bookingNavigate(-1); break;
+    case "booking-next": bookingNavigate(1); break;
+    case "booking-today": bookingNavigate(0); break;
     case "go-dashboard": goDashboard(); break;
     case "toggle-mobile-menu": toggleMobileMenu(); break;
     case "open-add-modal": openAddModal(); break;
@@ -3288,6 +3491,7 @@ document.addEventListener("click", (e) => {
 
 document.addEventListener("change", (e) => {
   const el = e.target;
+  if (el.id === "bookingVehicleFilter") { bookingFilter=el.value; return renderBookingPlanning(); }
   if (el.id === "yearSelect") return changeYear(el.value);
   if (el.id === "filterDetailMonth" || el.id === "filterDetailVeh") return renderDetails();
   if (el.id === "depVehSelect") return renderDepenses();

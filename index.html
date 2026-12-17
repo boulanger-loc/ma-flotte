@@ -3,20 +3,20 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Flotte Gérance</title>
+<title>Flotte Gérance — TEST</title>
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-<meta name="apple-mobile-web-app-title" content="Flotte Gérance">
-<meta name="application-name" content="Flotte Gérance">
+<meta name="apple-mobile-web-app-title" content="Flotte Gérance — TEST">
+<meta name="application-name" content="Flotte Gérance — TEST">
 <meta name="theme-color" content="#064594">
 <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🚗</text></svg>">
 <script>
 (function() {
   const iconDataUrl = "data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><rect width='100' height='100' rx='20' fill='%23064594'/><text x='50' y='68' font-size='55' text-anchor='middle'>🚗</text></svg>";
   const manifest = {
-    name: "Flotte Gérance",
-    short_name: "Flotte Gérance",
+    name: "Flotte Gérance — TEST",
+    short_name: "Flotte Gérance — TEST",
     start_url: ".",
     display: "standalone",
     background_color: "#064594",
@@ -290,14 +290,14 @@
 <body>
 
 <div class="mobile-bar">
-  <span data-action="go-dashboard" style="font-weight:700; font-size:1.05rem; cursor:pointer; display:inline-flex; align-items:center; gap:8px;">🚗 Flotte Gérance</span>
+  <span data-action="go-dashboard" style="font-weight:700; font-size:1.05rem; cursor:pointer; display:inline-flex; align-items:center; gap:8px;">🚗 Flotte Gérance — TEST</span>
   <button type="button" data-action="toggle-mobile-menu">☰ Plus</button>
 </div>
 
 <aside id="sidebar">
   <div style="display:flex; justify-content:space-between; align-items:center;">
     <div>
-      <h1 data-action="go-dashboard">🚗 Flotte Gérance</h1>
+      <h1 data-action="go-dashboard">🚗 Flotte Gérance — TEST</h1>
       <div class="subtitle">Suivi Turo & Getaround • Cloud Sync</div>
     </div>
     <button type="button" data-action="toggle-mobile-menu" class="mobile-bar" style="background:rgba(255,255,255,0.2); border:none; color:#fff; padding:6px 10px; border-radius:6px;">✕</button>
@@ -351,7 +351,7 @@
 
     <!-- Écran d'accueil guidé si 0 véhicule -->
     <div id="onboardingBox" class="onboarding-card" style="display:none;">
-      <h3>👋 Bienvenue sur Flotte Gérance !</h3>
+      <h3>👋 Bienvenue sur Flotte Gérance — TEST !</h3>
       <p>Votre parc automobile est actuellement vide. Importez directement votre fichier Excel existant ou créez votre premier véhicule pour démarrer le suivi Turo & Getaround.</p>
       <div class="onboarding-actions">
         <button class="btn btn-excel" style="padding:12px 20px; font-size:0.95rem;" data-action="trigger-excel-input">📗 Importer mon fichier Excel (.xlsm / .xlsx)</button>
@@ -662,8 +662,8 @@
 // ============================================================================
 // 0. CONFIGURATION CLOUD SUPABASE & ÉTAT GLOBAL OPTIMISÉ
 // ============================================================================
-const SUPABASE_URL = "https://iluphzfdxwcbmjcrdtdi.supabase.co";
-const SUPABASE_KEY = "sb_publishable_2l8o5VxcmPqBuCNERP2oIw_EhEx9Gwl";
+const SUPABASE_URL = "https://tlbgmbuywnmiuoukgogp.supabase.co";
+const SUPABASE_KEY = "sb_publishable_mTALh9KKd0GE7dpCv2ZwJA_hcq9i1pn";
 
 const sb = (window.supabase && SUPABASE_URL.startsWith("http") && SUPABASE_KEY)
   ? window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY)
@@ -691,7 +691,7 @@ let chartVehiculesInstance = null;
 let syncTimer = null;
 
 function getStorageKey() {
-  return currentUser ? `flotte_data_${currentUser.id}` : "flotte_data_guest";
+  return currentUser ? `flotte_test_data_${currentUser.id}` : "flotte_test_data_guest";
 }
 
 function escapeHTML(str) {
@@ -758,7 +758,7 @@ function showAuthModal(initialErrorMsg = "") {
   masque.innerHTML = `
     <div class="auth-card">
       <div style="font-size:2.2rem;margin-bottom:8px;">🚗</div>
-      <h2 style="margin:0 0 6px;color:#1e293b;font-size:1.3rem;">Flotte Gérance</h2>
+      <h2 style="margin:0 0 6px;color:#1e293b;font-size:1.3rem;">Flotte Gérance — TEST</h2>
       <p style="margin:0 0 20px;color:#64748b;font-size:0.88rem;">Connectez-vous pour accéder à votre flotte</p>
       
       <input type="email" id="authEmail" class="auth-input" placeholder="Adresse email">

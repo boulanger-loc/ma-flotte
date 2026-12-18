@@ -698,6 +698,42 @@
       <div class="history-legend"><span><i class="history-positive"></i> Résultat positif</span><span><i class="history-negative"></i> Résultat négatif</span></div>
       <div class="table-wrap"><table id="profitHistoryTable" class="profit-history-table"></table></div>
     </div>
+    <div class="card" id="pricingPanel">
+      <div class="pro-header"><div><h3>Assistant tarifaire</h3><span class="pro-note">Calcul par véhicule · aucune modification sur Turo ou Getaround</span></div><button type="button" class="btn btn-outline" id="priceReset">Réinitialiser</button></div>
+      <div class="acq-history">
+        <div class="acq-history-controls"><label>Véhicule <select id="priceVehicle"><option value="">Choisir un véhicule</option></select></label><label>Historique <select id="pricePeriod"><option value="3">3 mois clos</option><option value="6" selected>6 mois clos</option><option value="12">12 mois clos</option></select></label><button type="button" class="btn btn-primary" id="priceApply" disabled>Charger les données</button></div>
+        <p id="priceHistory" class="pro-note" role="status">Choisissez un véhicule pour consulter son historique.</p>
+        <p id="priceApplied" class="pro-note" role="status"></p>
+        <div class="table-wrap"><table class="acq-table" id="priceFleet"></table></div>
+        <p class="pro-note">CA enregistré et jours loués des mois clos, sans les gains réservés. Les mois absents, incomplets avant la mise en service ou incohérents sont exclus. Les résultats peuvent être biaisés si les imports sont incomplets. Frais fixes aux montants actuellement configurés.</p>
+      </div>
+      <form id="priceForm" class="acq-form" autocomplete="off">
+        <fieldset><legend>Activité et objectif</legend><div class="acq-inputs">
+          <label>Jours disponibles / mois<input name="available" type="number" min="0" max="31" step="0.1" value="30" required></label>
+          <label>Occupation envisagée (%)<input name="occupancy" type="number" min="0" max="100" step="0.1" value="60" required></label>
+          <label>Gain hôte net testé / jour (€)<input name="daily" type="number" min="0" max="10000" step="0.01" value="25" required></label>
+          <label>Résultat mensuel visé (€)<input name="goal" type="number" min="0" max="1000000" step="0.01" value="250" required></label>
+        </div></fieldset>
+        <fieldset><legend>Charges et provisions</legend><div class="acq-inputs">
+          <label>Assurance / mois (€)<input name="insurance" type="number" min="0" max="100000" step="0.01" value="50" required></label>
+          <label>Boîtier, logiciel / mois (€)<input name="subscription" type="number" min="0" max="100000" step="0.01" value="14" required></label>
+          <label>Entretien / mois (€)<input name="maintenance" type="number" min="0" max="100000" step="0.01" value="60" required></label>
+          <label>Autres charges / mois (€)<input name="other" type="number" min="0" max="100000" step="0.01" value="10" required></label>
+          <label>Charges variables / jour loué (€)<input name="variable" type="number" min="0" max="10000" step="0.01" value="3" required></label>
+        </div></fieldset>
+        <fieldset><legend>Conversion facultative</legend><div class="acq-inputs">
+          <label>Part du prix de base qui vous revient (%)<input name="retention" type="number" min="1" max="100" step="0.1" placeholder="Non renseignée"></label>
+        </div><p class="pro-note">À renseigner selon votre contrat ou vos observations. Le prix de base calculé n’est pas le total payé par le locataire (assurances, taxes et frais additionnels éventuels exclus).</p></fieldset>
+      </form>
+      <p class="pro-note" id="priceError" role="status"></p>
+      <div id="priceOutput" aria-live="polite">
+        <div id="priceKpis" class="profit-kpis"></div>
+        <p class="pro-note" id="priceOccupancy"></p>
+        <h4>Sensibilité à l’occupation (± 15 points)</h4>
+        <div class="table-wrap"><table class="acq-table" id="priceScenarios"></table></div>
+      </div>
+      <p class="pro-note">Les valeurs de départ sont fictives. Tarif d’équilibre = charges variables par jour + charges fixes / jours loués. Tarif cible = seuil d’équilibre + objectif mensuel / jours loués. Il ne s’agit pas d’un prix de marché : pas de comparaison concurrentielle, saisonnalité ou prévision de l’effet d’un changement de tarif sur la demande. Résultat avant fiscalité, financement et coûts non renseignés.</p>
+    </div>
     <div class="card" id="acquisitionPanel">
       <div class="pro-header"><div><h3>Simulateur d’acquisition</h3><span class="pro-note">Hypothèses modifiables · aucun enregistrement dans la flotte</span></div><button type="button" class="btn btn-outline" id="acqReset">Réinitialiser l’exemple</button></div>
       <p class="pro-note">Estimez les flux d’une voiture achetée comptant. Les valeurs initiales sont fictives. Vous pouvez charger les hypothèses d’exploitation d’un véhicule existant, puis les ajuster.</p>
@@ -3578,7 +3614,82 @@ document.getElementById('cashForm').addEventListener('input',renderCash);
 document.getElementById('cashForm').addEventListener('submit',e=>e.preventDefault());
 document.getElementById('cashHistoryApply').addEventListener('click',applyCashHistory);
 document.getElementById('cashReset').addEventListener('click',()=>resetCash(true));
+// Indicative pricing, not a market prediction or a platform write.
+const priceLimits={available:[0,31],occupancy:[0,100],daily:[0,10000],goal:[0,1000000],insurance:[0,100000],subscription:[0,100000],maintenance:[0,100000],other:[0,100000],variable:[0,10000]};
+function priceCalculate(input){
+  if(!input||Object.entries(priceLimits).some(([k,[lo,hi]])=>typeof input[k]!=='number'||!Number.isFinite(input[k])||input[k]<lo||input[k]>hi))return null;
+  if(input.retention!==null&&(typeof input.retention!=='number'||!Number.isFinite(input.retention)||input.retention<1||input.retention>100))return null;
+  const round=n=>Math.round((n+Number.EPSILON)*100)/100,ceil=n=>Math.ceil(n*100-1e-8)/100;
+  const fixed=round(input.insurance+input.subscription+input.maintenance+input.other),contribution=input.daily-input.variable;
+  const scenario=occupancy=>{
+    const rented=input.available*occupancy/100;
+    const floor=rented>0?ceil(input.variable+fixed/rented):null;
+    const target=rented>0?ceil(input.variable+(fixed+input.goal)/rented):null;
+    const gross=target!==null&&input.retention!==null?ceil(target/(input.retention/100)):null;
+    return {occupancy,rented,floor,target,gross,net:round(contribution*rented-fixed)};
+  };
+  const requireOcc=amount=>amount===0&&contribution>=0?0:contribution>0&&input.available>0?amount/contribution/input.available*100:null;
+  return {fixed,base:scenario(input.occupancy),low:scenario(Math.max(0,input.occupancy-15)),high:scenario(Math.min(100,input.occupancy+15)),breakOcc:requireOcc(fixed),goalOcc:requireOcc(fixed+input.goal)};
+}
+function priceHistorySummary(h){
+  if(!h?.included.length)return null;
+  const {ca,rented,available,cleaning,maintenance}=h.total,n=h.included.length;
+  return {daily:rented>0?ca/rented:null,occupancy:available>0?rented/available*100:null,monthly:ca/n,costs:(cleaning+maintenance)/n};
+}
+function renderPriceHistory(refresh=false){
+  const sel=document.getElementById('priceVehicle'),period=document.getElementById('pricePeriod'),note=document.getElementById('priceHistory'),button=document.getElementById('priceApply');
+  if(!sel||!period||!note||!button)return null;
+  const vehicles=db.vehicles||[],previous=sel.value,idx=buildEntretiensIndex(),months=Number(period.value);
+  if(refresh){sel.replaceChildren(new Option('Choisir un véhicule',''));for(const v of vehicles)sel.append(new Option((v.modele||'Véhicule')+' · '+(v.immat||'Sans plaque'),v.id));sel.value=vehicles.some(v=>String(v.id)===previous)?previous:'';}
+  const rows=vehicles.map(v=>({v,h:acqHistory(v,db.mensuel,bookingToday(),months,(v,y,m)=>getLigneMensuelle(v,y,m,idx))}));
+  const euro=n=>n===null||n===undefined?'—':escapeHTML(fmtEur(n)),pct=n=>n===null||n===undefined?'—':escapeHTML(n.toLocaleString('fr-FR',{maximumFractionDigits:1}))+' %';
+  const tbl=document.getElementById('priceFleet');
+  tbl.innerHTML=rows.length?'<thead><tr><th>Véhicule</th><th>Mois retenus</th><th>CA moyen / mois</th><th>Gain / jour loué</th><th>Occupation</th></tr></thead><tbody>'+rows.map(({v,h})=>{
+    const r=priceHistorySummary(h);
+    return '<tr><td>'+escapeHTML((v.modele||'Véhicule')+' · '+(v.immat||'Sans plaque'))+'</td><td>'+(h?.included.length||0)+' / '+months+'</td><td>'+euro(r?.monthly)+'</td><td>'+euro(r?.daily)+'</td><td>'+pct(r?.occupancy)+'</td></tr>';
+  }).join('')+'</tbody>':'<tbody><tr><td>Aucun véhicule enregistré.</td></tr></tbody>';
+  const h=rows.find(({v})=>String(v.id)===sel.value)?.h;
+  button.disabled=!h?.values;
+  if(!h){note.textContent='Choisissez un véhicule pour consulter son historique.';return null;}
+  note.textContent=h.period[0]+' à '+h.period.at(-1)+' · '+h.included.length+'/'+months+' mois retenus · '+h.missing.length+' absents · '+h.invalid.length+' incohérents · '+h.inactive.length+' avant ou en début de mise en service. '+(!h.values?'Historique insuffisant : saisie manuelle.':h.included.length<months?'Couverture partielle : contrôlez les hypothèses.':'Hypothèses disponibles.');
+  return h;
+}
+function applyPriceHistory(){
+  const h=renderPriceHistory();if(!h?.values)return;
+  const form=document.getElementById('priceForm');
+  for(const [k,n] of Object.entries(h.values))form.elements.namedItem(k).value=String(n);
+  const sel=document.getElementById('priceVehicle');
+  document.getElementById('priceApplied').textContent='Hypothèses chargées : '+sel.selectedOptions[0].textContent+' · '+h.included.length+' mois. Le gain testé est le gain moyen historique ; objectif, autres charges et conversion restent manuels.';
+  renderPrice();
+}
+function renderPrice(){
+  const form=document.getElementById('priceForm'),out=document.getElementById('priceOutput');if(!form||!out)return;
+  const input=Object.fromEntries(Object.keys(priceLimits).map(k=>[k,form.elements.namedItem(k).valueAsNumber]));
+  input.retention=form.elements.retention.value===''?null:form.elements.retention.valueAsNumber;
+  const r=form.checkValidity()?priceCalculate(input):null;
+  out.hidden=!r;document.getElementById('priceError').textContent=r?'':'Renseignez des valeurs valides pour calculer les tarifs.';
+  if(!r)return;
+  const eur=n=>n===null?'Non calculable':escapeHTML(fmtEur(n)),num=n=>escapeHTML(n.toLocaleString('fr-FR',{maximumFractionDigits:1})),kpi=(label,val,tone='')=>'<div class="pro-kpi '+tone+'"><span>'+label+'</span><strong>'+val+'</strong></div>';
+  document.getElementById('priceKpis').innerHTML=[kpi('Gain net / jour à l’équilibre',eur(r.base.floor)),kpi('Gain net / jour pour l’objectif',eur(r.base.target),'forecast'),kpi('Prix de base pour l’objectif',input.retention===null?'Taux à renseigner':eur(r.base.gross)),kpi('Résultat au gain testé / mois',eur(r.base.net),r.base.net<0?'negative':'positive'),kpi('Écart avec l’objectif / mois',eur(r.base.net-input.goal),r.base.net<input.goal?'negative':'positive')].join('');
+  const occ=n=>n===null?'Non atteignable':num(n)+' %'+(n>100?' (impossible)':'');
+  document.getElementById('priceOccupancy').textContent='Avec le gain journalier testé : occupation pour couvrir les charges = '+occ(r.breakOcc)+' ; pour atteindre l’objectif = '+occ(r.goalOcc)+'.';
+  document.getElementById('priceScenarios').innerHTML='<thead><tr><th>Scénario</th><th>Occupation</th><th>Jours loués / mois</th><th>Gain net équilibre / jour</th><th>Gain net cible / jour</th><th>Prix de base cible / jour</th><th>Résultat avec gain testé / mois</th></tr></thead><tbody>'+[['Prudent',r.low],['Central',r.base],['Haut',r.high]].map(([label,x])=>'<tr'+(label==='Central'?' class="acq-central"':'')+'><td>'+label+'</td><td>'+num(x.occupancy)+' %</td><td>'+num(x.rented)+'</td><td>'+eur(x.floor)+'</td><td>'+eur(x.target)+'</td><td>'+(input.retention===null?'—':eur(x.gross))+'</td><td>'+eur(x.net)+'</td></tr>').join('')+'</tbody>';
+}
+function resetPrice(restore=false){
+  const form=document.getElementById('priceForm');if(!form)return;form.reset();
+  document.getElementById('priceVehicle').replaceChildren(new Option('Choisir un véhicule',''));
+  document.getElementById('pricePeriod').value='6';document.getElementById('priceHistory').textContent='Choisissez un véhicule pour consulter son historique.';document.getElementById('priceApplied').textContent='';document.getElementById('priceApply').disabled=true;document.getElementById('priceFleet').replaceChildren();renderPrice();
+  if(restore)renderPriceHistory(true);
+}
+document.getElementById('priceForm').addEventListener('input',renderPrice);
+document.getElementById('priceForm').addEventListener('submit',e=>e.preventDefault());
+document.getElementById('priceReset').addEventListener('click',()=>resetPrice(true));
+document.getElementById('priceVehicle').addEventListener('change',()=>renderPriceHistory());
+document.getElementById('pricePeriod').addEventListener('change',()=>renderPriceHistory());
+document.getElementById('priceApply').addEventListener('click',applyPriceHistory);
 function renderRentabilite() {
+  renderPriceHistory(true);
+  renderPrice();
   renderCashStructure();
   renderAcqHistory(true);
   renderAcquisition();
@@ -4259,7 +4370,7 @@ function renderBookingPlanning(){
   document.getElementById('bookingList').innerHTML=visible.length?visible.map(r=>`<article class="booking-item ${ids.has(r.id)?'conflict':''} ${r.status==='cancelled'?'cancelled':''}"><div><span class="booking-label ${r.platform}">${escapeHTML(bookingSources[r.platform])}</span> <span class="badge ${ids.has(r.id)?'badge-danger':r.status==='cancelled'?'badge-warn':'badge-ok'}">${ids.has(r.id)?'Conflit':escapeHTML(bookingStatusText(r))}</span><strong>${escapeHTML(bookingVehicleLabel(r.vehicleId,r.vehicleLabel))}</strong><p>${escapeHTML(bookingHuman.format(new Date(r.start)))} – ${escapeHTML(bookingHuman.format(new Date(r.end)))}</p>${r.reference?`<p>Réf. ${escapeHTML(r.reference)}</p>`:''}${r.platform!=='manual'&&r.status==='confirmed'?`<p>Gain annoncé : ${escapeHTML(bookingGainDisplay(r.gainCents))}</p>`:''}</div><button class="btn btn-outline" data-action="booking-edit" data-booking-id="${escapeHTML(r.id)}">Modifier</button></article>`).join(''):'<p style="color:var(--muted);">Aucun créneau sur cette semaine.</p>';
 }
 function bookingNavigate(delta){bookingWeekStart=delta===0?bookingMonday(bookingToday()):bookingDatePlus(bookingWeekStart,delta*7);renderBookingPlanning();}
-function bookingReset(){if(typeof resetCash==="function")resetCash();if(typeof resetAcquisition==="function")resetAcquisition();if(typeof pushReset==="function")pushReset();maintenanceClose();proReset();bookingClose();bookingEmailClose();bookingInboxReset();mailFinanceReset();calendarAssistReset();bookingFilter='all';bookingWeekStart=bookingMonday(bookingToday());}
+function bookingReset(){if(typeof resetPrice==="function")resetPrice();if(typeof resetCash==="function")resetCash();if(typeof resetAcquisition==="function")resetAcquisition();if(typeof pushReset==="function")pushReset();maintenanceClose();proReset();bookingClose();bookingEmailClose();bookingInboxReset();mailFinanceReset();calendarAssistReset();bookingFilter='all';bookingWeekStart=bookingMonday(bookingToday());}
 document.getElementById('bookingForm').addEventListener('submit',bookingSave);
 document.getElementById('bookingForm').addEventListener('change',e=>{if(!['bookingAcknowledge','bookingEmailReviewConfirmed'].includes(e.target.id)){document.getElementById('bookingEmailReviewConfirmed').checked=false;document.getElementById('bookingAcknowledge').checked=false;document.getElementById('bookingConfirmConflict').style.display='none';bookingSetError('');}});
 

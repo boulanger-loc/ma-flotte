@@ -609,7 +609,7 @@ button,input,select,textarea{font-family:inherit}input,select,textarea{max-width
     <h3 data-workspace-group="annual" style="margin:18px 0 10px;color:var(--primary);">Synthèse annuelle</h3><div class="kpi-grid" id="dashKpis" data-workspace-group="annual"></div>
 
     <section class="card" id="dataHealthPanel" data-workspace-group="health" hidden>
-      <h3>Santé des données</h3><p class="pro-note">Contrôles de cohérence pour l’année sélectionnée. Aucun chiffre n’est corrigé automatiquement.</p>
+      <h3>Santé des données</h3><p class="pro-note">Contrôles de cohérence pour l’année sélectionnée. Les occupations issues de dates sans horaires sont estimées (location le même jour = 1 jour). Aucun revenu n’est corrigé automatiquement.</p>
       <div id="dataHealthSummary" role="status" style="margin:12px 0"></div><div id="dataHealthRows"></div>
       <p class="pro-note">Les contrôles ne prouvent pas que les données des plateformes sont exhaustives.</p>
     </section>
@@ -2038,13 +2038,14 @@ function rentalOccupationMonth(data,vehicle,year,month,stored){
         if(!ref){unmatched=true;continue;}
         if(!groups.has(ref))groups.set(ref,{years:new Set(),periods:new Map()});
         const g=groups.get(ref);g.years.add(Number(yr));
-        if(rentalValidPeriod(e.period))g.periods.set(e.period.start+'|'+e.period.end,e.period);
+        if(e.period?.excluded===true&&e.period.reason==='cancellation')g.periods.set('cancelled',e.period);
+        else if(rentalValidPeriod(e.period))g.periods.set(e.period.start+'|'+e.period.end,e.period);
       }
     }
     if(!groups.size){if(unmatched)missing.push(source);continue;}
     const complete=!unmatched&&[...groups.values()].every(g=>g.periods.size===1&&g.years.size===1);
     if(!complete){if(years.has(year)||years.has(year-1))missing.push(source);continue;}
-    const intervals=[...groups.values()].map(g=>[...g.periods.values()][0]);
+    const intervals=[...groups.values()].map(g=>[...g.periods.values()][0]).filter(rentalValidPeriod);
     const days=rentalUnionDays(intervals,year,month);
     if(!years.has(year)&&!days)continue;
     if(!years.has(year)&&raw!==0){uncertain=true;continue;}
@@ -2060,7 +2061,7 @@ function rentalOccupationMonth(data,vehicle,year,month,stored){
   let last=-Infinity,overlap=false;
   for(const [a,b] of clipped){if(a<last)overlap=true;last=Math.max(last,b);}
   if(changed&&(!canUnion||missing.length))uncertain=true;
-  return {days:Math.round(union*100)/100,changed,missing:[...new Set(missing)],uncertain,overlap};
+  return {days:Math.round(union*100)/100,changed,missing:[...new Set(missing)],uncertain,overlap,estimated:dated.some(p=>p.dateOnly&&Date.parse(p.start)<to&&Date.parse(p.end)>from)};
 }
 function getLigneMensuelle(veh, year, monthIdx, entIndex = null) {
   const ym = `${year}-${String(monthIdx + 1).padStart(2, "0")}`;
@@ -2741,7 +2742,7 @@ function dataHealthIssues(vehicles,year,line,monthly){
     for(let m=0;m<12;m++){
       const l=line(v,year,m);
       for(const source of l.rental?.missing||[])missingDates.add(source==='ga'?'Getaround':'Turo');
-      if(l.rental?.overlap)issues.push({vehicle:v,kind:'overlap',month:m,detail:'Chevauchement de créneaux importés : contrôler les dates'});
+      if(l.rental?.overlap)issues.push({vehicle:v,kind:'overlap',month:m,detail:'Chevauchement possible de créneaux importés : contrôler les dates et horaires'});
       if(l.occupationIncoherente||occupationInvalid(l.joursLoues,l.joursDispo))
         issues.push({vehicle:v,kind:'occupation',month:m,detail:l.joursLoues+' jours loués / '+l.joursDispo+' disponibles'});
     }
@@ -3062,7 +3063,7 @@ function renderDetails() {
           <td>${fmtEur(l.boitierLogiciel)}</td>
           <td class="col-chg">${fmtEur(l.chargesTotal)}</td>
           <td class="col-ben"><b>${fmtEur(l.benefice)}</b></td>
-          <td>${renderOccupationBar(l.joursLoues, l.joursDispo, l.tauxOcc, l.occupationIncoherente)}${l.rental?.changed?'<small class="pro-note">Dates importées</small>':l.rental?.missing.length?'<small class="pro-note">Dates à compléter</small>':''}</td>
+          <td>${renderOccupationBar(l.joursLoues, l.joursDispo, l.tauxOcc, l.occupationIncoherente)}${l.rental?.changed?'<small class="pro-note">'+(l.rental.estimated?'Durée estimée (dates seules)':'Dates importées')+'</small>':l.rental?.missing.length?'<small class="pro-note">Dates à compléter</small>':''}</td>
         </tr>
       `;
     });
@@ -4142,11 +4143,18 @@ function rentalParseDate(value){
   if(/^20\d\d-\d\d-\d\dT\d\d:\d\d(?::\d\d(?:\.\d+)?)?(?:Z|[+-]\d\d:\d\d)$/.test(raw)&&Number.isFinite(Date.parse(raw))){
     const iso=new Date(raw).toISOString();return {iso,month:bookingLocal(iso).slice(0,7),dateOnly:false};
   }
-  let m=raw.match(/^(\d{4})-(\d{1,2})-(\d{1,2})(?:[ T](\d{1,2}):(\d{2})(?::\d{2})?)?$/);
+  // Turo France exports local dates with an English 12-hour AM/PM suffix.
+  const ampm=raw.match(/\s+(AM|PM)$/i);
+  const dateText=ampm?raw.slice(0,ampm.index).trim():raw;
+  let m=dateText.match(/^(\d{4})-(\d{1,2})-(\d{1,2})(?:[ T](\d{1,2}):(\d{2})(?::\d{2})?)?$/);
   let y,mo,d,h,min,dateOnly;
   if(m){[,y,mo,d,h,min]=m;}else{
-    m=raw.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})(?:[ T](\d{1,2}):(\d{2})(?::\d{2})?)?$/);
+    m=dateText.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})(?:[ T](\d{1,2}):(\d{2})(?::\d{2})?)?$/);
     if(!m)return null;[,d,mo,y,h,min]=m;
+  }
+  if(ampm){
+    if(h===undefined||Number(h)<1||Number(h)>12)return null;
+    h=Number(h)%12+(ampm[1].toUpperCase()==='PM'?12:0);
   }
   dateOnly=h===undefined;
   const local=y+'-'+String(mo).padStart(2,'0')+'-'+String(d).padStart(2,'0')+'T'+String(h??0).padStart(2,'0')+':'+String(min??0).padStart(2,'0');
@@ -4156,16 +4164,34 @@ function rentalAttachPeriods(data,source,rows){
   const header=(rows[0]||[]).map(h=>String(h??'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().trim());
   const endIdx=source==='ga'?3:header.findIndex(h=>/^(?:trip end(?: date| time| date and time)?|end (?:date|time|date and time)|date (?:de )?(?:fin|retour)(?: du voyage| de la location)?|fin (?:du voyage|de la location)|return date|trip end date time|trip end date \(local\)|date de fin du trajet|date et heure de fin|date de fin du voyage|fin du trajet)$/.test(h));
   if(endIdx<0)return {matched:0,skipped:0,noEnd:true};
-  const startIdx=source==='ga'?2:6,candidates=new Map();
+  const startIdx=source==='ga'?2:6,candidates=new Map(),gaCancellation=new Map();
+  // Only recognize compensation-only cancellations when the precise French
+  // accounting headers are present. Do not treat other adjustments as cancels.
+  const rentIdx=header.indexOf('location'),cancelIdx=header.indexOf("compensation d'annulation par le locataire"),ownerCancelIdx=header.findIndex(h=>h.replace(/’/g,"'")==="penalites d'annulation pour le proprietaire");
+  if(source==='ga'&&rentIdx>=0&&(cancelIdx>=0||ownerCancelIdx>=0)){
+    for(const row of rows.slice(1)){
+      const ref=String(row[0]??'').trim();if(!ref)continue;
+      if(!gaCancellation.has(ref))gaCancellation.set(ref,{rent:false,cancel:false});
+      const g=gaCancellation.get(ref);g.rent||=parseMontant(row[rentIdx])>0;g.cancel||=parseMontant(row[cancelIdx])!==0||parseMontant(row[ownerCancelIdx])!==0;
+    }
+  }
   for(const row of rows.slice(1)){
     if(!Array.isArray(row)||!String(row[0]??'').trim())continue;
     if(source==='turo'&&/ANNUL|CANCEL/i.test(String(row[10]??'')))continue;
     const ref=String(row[0]).trim(),a=rentalParseDate(row[startIdx]),b=rentalParseDate(row[endIdx]);
     if(!a||!b)continue;
-    const period={start:a.iso,end:b.iso,dateOnly:a.dateOnly||b.dateOnly};
-    if(!rentalValidPeriod(period))continue;
+    const cancelled=gaCancellation.get(ref);
+    let period={start:a.iso,end:b.iso,dateOnly:a.dateOnly||b.dateOnly};
+    if(cancelled?.cancel&&!cancelled.rent)period={excluded:true,reason:'cancellation'};
+    else if(source==='ga'&&a.dateOnly&&b.dateOnly&&a.iso===b.iso){
+      // A paid same-day rental has unknown hours. Keep one calendar day
+      // as an explicitly estimated value, matching the legacy day convention.
+      period.end=bookingUTC(bookingDatePlus(bookingLocal(a.iso).slice(0,10),1)+'T00:00');
+      period.dateOnly=true;
+    }
+    if(!period.excluded&&!rentalValidPeriod(period))continue;
     if(!candidates.has(ref))candidates.set(ref,new Map());
-    candidates.get(ref).set(period.start+'|'+period.end,{period,month:a.month});
+    candidates.get(ref).set(period.excluded?'cancelled':period.start+'|'+period.end,{period,month:a.month});
   }
   const groups=new Map();
   for(const entries of Object.values(data.imports?.[source]||{}))for(const [id,e] of Object.entries(entries||{})){
@@ -4174,19 +4200,19 @@ function rentalAttachPeriods(data,source,rows){
     if(!groups.has(ref))groups.set(ref,[]);
     groups.get(ref).push(e);
   }
-  let matched=0,skipped=0,updated=0;
+  let matched=0,skipped=0,updated=0,estimated=0,cancelled=0;
   for(const [ref,list] of groups){
     const options=candidates.get(ref);
     if(!options||options.size!==1){skipped++;continue;}
     const {period,month}=[...options.values()][0];
     if(new Set(list.map(e=>e.key)).size!==1||!list[0].key.startsWith(month+'_')){skipped++;continue;}
-    matched++;
+    matched++;if(period.excluded)cancelled++;else if(period.dateOnly)estimated++;
     for(const e of list){if(JSON.stringify(e.period)!==JSON.stringify(period)){e.period={...period};updated++;}}
   }
-  return {matched,skipped,updated,noEnd:false};
+  return {matched,skipped,updated,estimated,cancelled,newRefs:[...candidates.keys()].filter(ref=>!groups.has(ref)).length,noEnd:false};
 }
 function rentalImportReport(r){
-  return r.noEnd?' Colonne de fin de location non reconnue : jours historiques conservés.': ' '+r.matched+' location(s) datée(s), '+r.skipped+' sans correspondance dans ce fichier. Dates seules : horaires estimés à minuit si absents.';
+  return r.noEnd?' Colonne de fin de location non reconnue : jours historiques conservés.': ' '+r.matched+' location(s) rapprochée(s), '+r.skipped+' sans correspondance dans ce fichier.'+(r.newRefs?' '+r.newRefs+' référence(s) nouvelle(s) à importer séparément.':'')+(r.cancelled?' '+r.cancelled+' annulation(s) exclue(s) des jours.':'')+(r.estimated?' '+r.estimated+' location(s) avec durée estimée (dates sans heures ; même jour = 1 jour).':'');
 }
 function rentalDatesOnly(source,rows,event){
   const r=rentalAttachPeriods(db,source,rows);

@@ -1997,9 +1997,9 @@ function occupationInvalid(rented, available) {
 function occupationRate(rented, available, inconsistent = false) {
   return inconsistent || !Number.isFinite(rented) || !Number.isFinite(available) || rented < 0 || available <= 0 || rented > available ? null : rented / available;
 }
-function occupationLabel(rented, available, inconsistent = false) {
+function occupationLabel(rented, available, inconsistent = false, estimated = false) {
   const rate = occupationRate(rented, available, inconsistent);
-  return inconsistent ? "À vérifier" : rate === null ? "—" : fmtPct(rate);
+  return inconsistent ? "À vérifier" : rate === null ? "—" : fmtPct(rate)+(estimated?" (estimé)":"");
 }
 // Les imports financiers restent affectés à leur mois comptable. Les périodes
 // datées sont une couche indépendante, dédupliquée par référence de location.
@@ -2057,11 +2057,14 @@ function rentalOccupationMonth(data,vehicle,year,month,stored){
   const canUnion=allSources.every(k=>known[k]||sourceDays[k]===0);
   const summed=sourceDays.turo+sourceDays.ga,union=canUnion?rentalUnionDays(dated,year,month):summed;
   const from=dated.length?Date.parse(bookingUTC(year+'-'+String(month+1).padStart(2,'0')+'-01T00:00')):0,to=dated.length?gainMonthBoundary(year,month+1):0;
-  const clipped=dated.map(p=>[Math.max(from,Date.parse(p.start)),Math.min(to,Date.parse(p.end))]).filter(([a,b])=>a<b).sort((a,b)=>a[0]-b[0]);
-  let last=-Infinity,overlap=false;
-  for(const [a,b] of clipped){if(a<last)overlap=true;last=Math.max(last,b);}
+  const clipped=dated.map(p=>[Math.max(from,Date.parse(p.start)),Math.min(to,Date.parse(p.end)),!!p.dateOnly]).filter(([a,b])=>a<b).sort((a,b)=>a[0]-b[0]);
+  let lastExact=-Infinity,lastEstimated=-Infinity,overlap=false,possibleOverlap=false;
+  for(const [a,b,estimate] of clipped){
+    if(estimate){if(a<Math.max(lastExact,lastEstimated))possibleOverlap=true;lastEstimated=Math.max(lastEstimated,b);}
+    else{if(a<lastExact)overlap=true;if(a<lastEstimated)possibleOverlap=true;lastExact=Math.max(lastExact,b);}
+  }
   if(changed&&(!canUnion||missing.length))uncertain=true;
-  return {days:Math.round(union*100)/100,changed,missing:[...new Set(missing)],uncertain,overlap,estimated:dated.some(p=>p.dateOnly&&Date.parse(p.start)<to&&Date.parse(p.end)>from)};
+  return {days:Math.round(union*100)/100,changed,missing:[...new Set(missing)],uncertain,overlap,possibleOverlap,estimated:dated.some(p=>p.dateOnly&&Date.parse(p.start)<to&&Date.parse(p.end)>from)};
 }
 function getLigneMensuelle(veh, year, monthIdx, entIndex = null) {
   const ym = `${year}-${String(monthIdx + 1).padStart(2, "0")}`;
@@ -2742,7 +2745,8 @@ function dataHealthIssues(vehicles,year,line,monthly){
     for(let m=0;m<12;m++){
       const l=line(v,year,m);
       for(const source of l.rental?.missing||[])missingDates.add(source==='ga'?'Getaround':'Turo');
-      if(l.rental?.overlap)issues.push({vehicle:v,kind:'overlap',month:m,detail:'Chevauchement possible de créneaux importés : contrôler les dates et horaires'});
+      if(l.rental?.overlap)issues.push({vehicle:v,kind:'overlap',month:m,detail:'Horaires de réservation qui se chevauchent : contrôler les créneaux'});
+      if(l.rental?.possibleOverlap)issues.push({vehicle:v,kind:'estimate',month:m,detail:'Chevauchement possible : horaires Getaround indisponibles. Jours comptés sans doublon.'});
       if(l.occupationIncoherente||occupationInvalid(l.joursLoues,l.joursDispo))
         issues.push({vehicle:v,kind:'occupation',month:m,detail:l.joursLoues+' jours loués / '+l.joursDispo+' disponibles'});
     }
@@ -2764,9 +2768,10 @@ function renderDataHealth(){
   root.hidden=!isCurrentState(syncState)||!syncState.ready;
   if(root.hidden){summary.textContent='';rows.replaceChildren();return;}
   const idx=buildEntretiensIndex(),issues=dataHealthIssues(db.vehicles,db.year,(v,y,m)=>getLigneMensuelle(v,y,m,idx),db.mensuel);
-  summary.textContent=issues.length?issues.length+' point(s) à vérifier • '+db.year:db.vehicles.length?'Aucune incohérence détectée par ces contrôles • '+db.year:'Aucun véhicule à contrôler';
+  const estimatedCount=issues.filter(i=>i.kind==='estimate').length;
+  summary.textContent=issues.length?(issues.length-estimatedCount)+' point(s) à vérifier · '+estimatedCount+' chevauchement(s) estimé(s) • '+db.year:db.vehicles.length?'Aucune incohérence détectée par ces contrôles • '+db.year:'Aucun véhicule à contrôler';
   rows.innerHTML=issues.map(i=>{
-    const title={occupation:'Occupation incohérente',investment:'Investissement',km:'Kilométrage',plate:'Immatriculation',orphan:'Ligne orpheline',dates:'Dates à compléter',overlap:'Chevauchement de locations'}[i.kind];
+    const title={occupation:'Occupation incohérente',investment:'Investissement',km:'Kilométrage',plate:'Immatriculation',orphan:'Ligne orpheline',dates:'Dates à compléter',overlap:'Chevauchement de locations',estimate:'Occupation estimée'}[i.kind];
     return '<article class="booking-item"><div><strong>'+escapeHTML(title)+'</strong><p>'+escapeHTML((i.vehicle?.modele||'Flotte')+(i.month!==undefined?' · '+MOIS[i.month]+' '+db.year:''))+'</p><p>'+escapeHTML(i.detail)+'</p></div></article>';
   }).join('');
 }
@@ -2782,7 +2787,7 @@ function renderDashboard() {
   if (mainContent) mainContent.style.display = hasVehicles ? "block" : "none";
 
   let totCA = 0, totChg = 0, totBen = 0, totJours = 0, totDispo = 0;
-  let totTuroYear = 0, totGAYear = 0, annualInvalid = false;
+  let totTuroYear = 0, totGAYear = 0, annualInvalid = false, annualEstimated = false;
   const gainIndex=bookingGainIndex(bookings(),db.vehicles,year);
   const gainTotal=gainIndex.totals.reduce((a,g)=>a+g.turo+g.getaround,0);
   const gainNote=[gainIndex.missing?gainIndex.missing+' montant(s) à compléter':'',gainIndex.duplicates?gainIndex.duplicates+' réservation(s) en doublon à vérifier':''].filter(Boolean).join(' · ');
@@ -2793,33 +2798,33 @@ function renderDashboard() {
   let dataCA = [], dataChg = [], dataBen = [];
 
   for (let m = 0; m < 12; m++) {
-    let mCA = 0, mChg = 0, mJours = 0, mDispo = 0, monthInvalid = false;
+    let mCA = 0, mChg = 0, mJours = 0, mDispo = 0, monthInvalid = false, monthEstimated = false;
     db.vehicles.forEach(v => {
       const l = getLigneMensuelle(v, year, m, entIndex);
       mCA += l.caTotal;
       mChg += l.chargesTotal;
       mJours += l.joursLoues;
       mDispo += l.joursDispo;
-      monthInvalid ||= l.occupationIncoherente;
+      monthInvalid ||= l.occupationIncoherente; monthEstimated ||= !!l.rental?.estimated;
       totTuroYear += l.caTuro;
       totGAYear += l.caGA;
     });
     const mBen = mCA - mChg;
-    annualInvalid ||= monthInvalid;
+    annualInvalid ||= monthInvalid; annualEstimated ||= monthEstimated;
 
     totCA += mCA; totChg += mChg; totBen += mBen; totJours += mJours; totDispo += mDispo;
     rowCA.push(fmtEur(mCA));
     rowChg.push(fmtEur(mChg));
     rowJours.push(Number(mJours.toFixed(2)));
     rowBen.push(fmtEur(mBen));
-    rowOcc.push(occupationLabel(mJours,mDispo,monthInvalid));
+    rowOcc.push(occupationLabel(mJours,mDispo,monthInvalid,monthEstimated));
 
     dataCA.push(Number(mCA.toFixed(2)));
     dataChg.push(Number(mChg.toFixed(2)));
     dataBen.push(Number(mBen.toFixed(2)));
   }
 
-  const avgOcc = occupationLabel(totJours,totDispo,annualInvalid);
+  const avgOcc = occupationLabel(totJours,totDispo,annualInvalid,annualEstimated);
   const moyCAMois = totCA / 12;
   const moyBenVeh = hasVehicles ? (totBen / db.vehicles.length) : 0;
 
@@ -2997,13 +3002,13 @@ function populateDetailFilters() {
   if (cur && (cur === "all" || db.vehicles.some(v => v.id === cur))) vSel.value = cur;
 }
 
-function renderOccupationBar(jl, jd, taux, inconsistent = false) {
+function renderOccupationBar(jl, jd, taux, inconsistent = false, estimated = false) {
   if(inconsistent || taux === null) return `<div class="occ-cell"><div class="occ-text"><span>${Number(jl.toFixed(2))}/${jd} j</span><strong>${inconsistent?'À vérifier':'—'}</strong></div></div>`;
   const pct = Math.min(100, Math.round(taux * 100));
   const color = pct >= 70 ? "#16a34a" : (pct >= 40 ? "#d97706" : "#dc2626");
   return `
     <div class="occ-cell">
-      <div class="occ-text"><span>${Number(jl.toFixed(2))}/${jd} j</span><span style="color:${color};">${fmtPct(taux)}</span></div>
+      <div class="occ-text"><span>${Number(jl.toFixed(2))}/${jd} j</span><span style="color:${color};">${fmtPct(taux)}${estimated?" (estimé)":""}</span></div>
       <div class="occ-track"><div class="occ-fill" style="width:${pct}%; background:${color};"></div></div>
     </div>
   `;
@@ -3036,7 +3041,7 @@ function renderDetails() {
     if (filterMonth !== "all" && Number(filterMonth) !== m) continue;
 
     html += `<tr class="month-header"><td colspan="13">${MOIS[m].toUpperCase()} ${year}</td></tr>`;
-    let sGain=0,sMissing=0,sInvalid=false;
+    let sGain=0,sMissing=0,sInvalid=false,sEstimated=false;
     let sTuro = 0, sGA = 0, sCA = 0, sAss = 0, sEnt = 0, sNet = 0, sBoi = 0, sChg = 0, sBen = 0, sJL = 0, sJD = 0;
 
     vehiclesList.forEach(v => {
@@ -3045,7 +3050,7 @@ function renderDetails() {
       const gtotal=g.turo+g.getaround;sGain+=gtotal;sMissing+=g.missing;
       sTuro += l.caTuro; sGA += l.caGA; sCA += l.caTotal;
       sAss += l.assurance; sEnt += l.entretien; sNet += l.nettoyage; sBoi += l.boitierLogiciel;
-      sChg += l.chargesTotal; sBen += l.benefice; sJL += l.joursLoues; sJD += l.joursDispo; sInvalid ||= l.occupationIncoherente;
+      sChg += l.chargesTotal; sBen += l.benefice; sJL += l.joursLoues; sJD += l.joursDispo; sInvalid ||= l.occupationIncoherente; sEstimated ||= !!l.rental?.estimated;
 
       const rowClass = (!l.estActifCeMois && l.caTotal === 0 && l.chargesTotal === 0) ? "inactive-row" : "";
 
@@ -3063,7 +3068,7 @@ function renderDetails() {
           <td>${fmtEur(l.boitierLogiciel)}</td>
           <td class="col-chg">${fmtEur(l.chargesTotal)}</td>
           <td class="col-ben"><b>${fmtEur(l.benefice)}</b></td>
-          <td>${renderOccupationBar(l.joursLoues, l.joursDispo, l.tauxOcc, l.occupationIncoherente)}${l.rental?.changed?'<small class="pro-note">'+(l.rental.estimated?'Durée estimée (dates seules)':'Dates importées')+'</small>':l.rental?.missing.length?'<small class="pro-note">Dates à compléter</small>':''}</td>
+          <td>${renderOccupationBar(l.joursLoues, l.joursDispo, l.tauxOcc, l.occupationIncoherente, !!l.rental?.estimated)}${l.rental?.changed?'<small class="pro-note">'+(l.rental.estimated?'Durée estimée (dates seules)':'Dates importées')+'</small>':l.rental?.missing.length?'<small class="pro-note">Dates à compléter</small>':''}</td>
         </tr>
       `;
     });
@@ -3074,7 +3079,7 @@ function renderDetails() {
         <td></td><td>Total ${MOIS[m]}</td>
         <td>${fmtEur(sTuro)}</td><td>${fmtEur(sGA)}</td><td>${fmtEur(sCA)}</td><td>${fmtEur(sGain/100)}${sMissing?' *':''}</td>
         <td>${fmtEur(sAss)}</td><td>${fmtEur(sEnt)}</td><td class="tot-net">${fmtEur(sNet)}</td><td>${fmtEur(sBoi)}</td>
-        <td class="tot-chg">${fmtEur(sChg)}</td><td class="tot-ben">${fmtEur(sBen)}</td><td>${renderOccupationBar(sJL, sJD, totOcc,sInvalid)}</td>
+        <td class="tot-chg">${fmtEur(sChg)}</td><td class="tot-ben">${fmtEur(sBen)}</td><td>${renderOccupationBar(sJL, sJD, totOcc,sInvalid,sEstimated)}</td>
       </tr>
     `;
   }
@@ -3520,18 +3525,19 @@ function profitMetrics(vehicles,year,period,line,gains){
     return r;
   };
   const rows=vehicles.map(v=>{
-    const r={...empty(),vehicle:v,inconsistent:false};
+    const r={...empty(),vehicle:v,inconsistent:false,estimated:false};
     for(const m of months){
       const l=line(v,year,m),g=gains.map.get(v.id+':'+m);
       r.turo+=l.caTuro;r.ga+=l.caGA;r.assurance+=l.assurance;r.entretien+=l.entretien;r.nettoyage+=l.nettoyage;r.boitierLogiciel+=l.boitierLogiciel;
       r.rented+=l.joursLoues;r.available+=l.joursDispo;
       if(l.occupationIncoherente||occupationInvalid(l.joursLoues,l.joursDispo))r.inconsistent=true;
+      r.estimated ||= !!l.rental?.estimated;
       if(g){r.reserved+=g.turo+g.getaround;r.missing+=g.missing;}
     }
     return finalize(r);
   });
-  const total={...empty(),inconsistent:false};
-  for(const r of rows){for(const k of fields)total[k]+=r[k];total.inconsistent||=r.inconsistent;}
+  const total={...empty(),inconsistent:false,estimated:false};
+  for(const r of rows){for(const k of fields)total[k]+=r[k];total.inconsistent||=r.inconsistent;total.estimated||=r.estimated;}
   return {rows,total:finalize(total)};
 }
 // Import records identify the departure month. Group all years/platform rows
@@ -3627,9 +3633,9 @@ function renderProfitability(){
     const metric=(name,value)=>'<dt>'+name+'</dt><dd>'+value+'</dd>';
     return '<article class="profit-vehicle"><div class="profit-vehicle-head"><div><h4>'+label+'</h4><small>'+plate+'</small></div><div><small>Résultat d’exploitation</small><strong class="'+tone(r.net)+'">'+money(r.net)+'</strong></div></div><div class="profit-split"><div><small>Turo</small><b>'+money(r.turo)+'</b></div><div><small>Getaround</small><b>'+money(r.ga)+'</b></div></div>'+
       (turoShare===null?'':'<div class="profit-bar" aria-hidden="true"><span style="width:'+(turoShare*100).toFixed(2)+'%;background:#7452ac"></span><span style="width:'+((1-turoShare)*100).toFixed(2)+'%;background:#3985ce"></span></div>')+
-      '<dl>'+metric('CA total',money(r.ca))+metric('Assurance',money(r.assurance))+metric('Entretien',money(r.entretien))+metric('Nettoyage',money(r.nettoyage))+metric('Boîtier et logiciel',money(r.boitierLogiciel))+metric('Charges totales',money(r.charges))+metric('Marge d’exploitation',pct(r.margin))+metric('Occupation déclarée',r.inconsistent?'À vérifier':pct(r.occ))+metric('Jours loués / disponibles',escapeHTML(r.rented+' / '+r.available))+metric('CA par jour loué',money(r.daily))+metric('Charges par jour loué',money(r.costDay))+metric('Km de location importés',kmText)+metric('Charges / km importé',money(km.costKm))+metric('CA / km importé',money(km.caKm))+metric('Résultat / km importé',money(km.netKm))+'</dl><p class="profit-km-note">'+(km.complete?km.known+' location(s) avec km importés. Ratio indicatif.':km.known+' avec km · '+km.missing+' sans km · '+km.ambiguous+' ambiguë(s) · '+km.uncovered+' mois à vérifier. Ratios indisponibles.')+'</p><div class="profit-reserved">Gains réservés (séparés du CA) : <b>'+money(r.reserved/100)+'</b>'+(r.missing?' · '+r.missing+' montant(s) manquant(s) dans la période':'')+'</div></article>';
+      '<dl>'+metric('CA total',money(r.ca))+metric('Assurance',money(r.assurance))+metric('Entretien',money(r.entretien))+metric('Nettoyage',money(r.nettoyage))+metric('Boîtier et logiciel',money(r.boitierLogiciel))+metric('Charges totales',money(r.charges))+metric('Marge d’exploitation',pct(r.margin))+metric('Occupation déclarée',r.inconsistent?'À vérifier':pct(r.occ)+(r.estimated&&r.occ!==null?' (estimé)':''))+metric('Jours loués / disponibles',escapeHTML(r.rented+' / '+r.available))+metric('CA par jour loué'+(r.estimated?' (estimé)':''),money(r.daily))+metric('Charges par jour loué'+(r.estimated?' (estimé)':''),money(r.costDay))+metric('Km de location importés',kmText)+metric('Charges / km importé',money(km.costKm))+metric('CA / km importé',money(km.caKm))+metric('Résultat / km importé',money(km.netKm))+'</dl><p class="profit-km-note">'+(km.complete?km.known+' location(s) avec km importés. Ratio indicatif.':km.known+' avec km · '+km.missing+' sans km · '+km.ambiguous+' ambiguë(s) · '+km.uncovered+' mois à vérifier. Ratios indisponibles.')+'</p><div class="profit-reserved">Gains réservés (séparés du CA) : <b>'+money(r.reserved/100)+'</b>'+(r.missing?' · '+r.missing+' montant(s) manquant(s) dans la période':'')+'</div></article>';
   }).join(''):'<p class="pro-note">Ajoutez un véhicule pour comparer ses résultats.</p>';
-  document.getElementById('profitWarnings').textContent=[total.inconsistent?'Occupation incohérente : contrôlez les jours loués et disponibles. Indicateurs journaliers concernés masqués.':'',gains.duplicates?'Références de réservation en double exclues des gains réservés sur l’année.':'', 'Les charges fixes de la période sélectionnée peuvent inclure des mois futurs ; les gains réservés ne constituent pas un revenu supplémentaire.'].filter(Boolean).join(' ');
+  document.getElementById('profitWarnings').textContent=[total.inconsistent?'Occupation incohérente : contrôlez les jours loués et disponibles. Indicateurs journaliers concernés masqués.':'',total.estimated?'Occupation et ratios journaliers estimés : certains horaires ne sont pas fournis.':'',gains.duplicates?'Références de réservation en double exclues des gains réservés sur l’année.':'', 'Les charges fixes de la période sélectionnée peuvent inclure des mois futurs ; les gains réservés ne constituent pas un revenu supplémentaire.'].filter(Boolean).join(' ');
   renderProfitHistory(idx,gains,kmIndex);
 }
 document.getElementById('profitMonth').addEventListener('change',e=>{profitMonth=e.target.value;renderProfitability();});
@@ -3923,17 +3929,17 @@ function renderRentabilite() {
   const year = db.year;
   const entIndex = buildEntretiensIndex();
   let gTuro = 0, gGA = 0, gCA = 0, gChg = 0, gJL = 0, gJD = 0, gAchat = 0, gCG = 0, gRev = 0;
-  let cardsHtml = "", fleetInvalid = false, missingInvestment = false;
+  let cardsHtml = "", fleetInvalid = false, fleetEstimated = false, missingInvestment = false;
 
   db.vehicles.forEach(v => {
-    let vTuro = 0, vGA = 0, vChg = 0, vJL = 0, vJD = 0, vehicleInvalid = false;
+    let vTuro = 0, vGA = 0, vChg = 0, vJL = 0, vJD = 0, vehicleInvalid = false, vehicleEstimated=false;
     for (let m = 0; m < 12; m++) {
       const l = getLigneMensuelle(v, year, m, entIndex);
-      vTuro += l.caTuro; vGA += l.caGA; vChg += l.chargesTotal; vJL += l.joursLoues; vJD += l.joursDispo; vehicleInvalid ||= l.occupationIncoherente;
+      vTuro += l.caTuro; vGA += l.caGA; vChg += l.chargesTotal; vJL += l.joursLoues; vJD += l.joursDispo; vehicleInvalid ||= l.occupationIncoherente; vehicleEstimated ||= !!l.rental?.estimated;
     }
     const vCA = vTuro + vGA;
     const vBenExp = vCA - vChg;
-    const vOcc = occupationLabel(vJL,vJD,vehicleInvalid); fleetInvalid ||= vehicleInvalid;
+    const vOcc = occupationLabel(vJL,vJD,vehicleInvalid,vehicleEstimated); fleetInvalid ||= vehicleInvalid; fleetEstimated ||= vehicleEstimated;
 
     const achat = Number(v.achat) || 0;
     const cg = Number(v.carteGrise) || 0;
@@ -3976,7 +3982,7 @@ function renderRentabilite() {
   });
 
   const gBenExp = gCA - gChg;
-  const gOcc = occupationLabel(gJL,gJD,fleetInvalid);
+  const gOcc = occupationLabel(gJL,gJD,fleetInvalid,fleetEstimated);
   const gBenReel = gCA + gRev - gChg - gAchat - gCG;
   const gRoi = (gAchat + gCG) > 0 ? gBenReel / (gAchat + gCG) : 0;
 
@@ -5089,18 +5095,19 @@ async function mailFinanceLoad(force=false){
 function proMetrics(vehicles,year,month,lines,gains){
   const months=month==='all'?Array.from({length:12},(_,i)=>i):[Number(month)];
   const rows=vehicles.map(v=>{
-    const a={vehicle:v,ca:0,charges:0,net:0,rented:0,available:0,gain:0,missing:0,inconsistent:false};
+    const a={vehicle:v,ca:0,charges:0,net:0,rented:0,available:0,gain:0,missing:0,inconsistent:false,estimated:false};
     for(const m of months){
       const l=lines(v,year,m),g=gains.map.get(v.id+':'+m);
       a.ca+=l.caTotal;a.charges+=l.chargesTotal;a.net+=l.benefice;a.rented+=l.joursLoues;a.available+=l.joursDispo;
       a.inconsistent ||= !!l.occupationIncoherente || occupationInvalid(l.joursLoues,l.joursDispo);
+      a.estimated ||= !!l.rental?.estimated;
       if(g){a.gain+=g.turo+g.getaround;a.missing+=g.missing;}
     }
     a.occupancy=occupationRate(a.rented,a.available,a.inconsistent);
     a.daily=!a.inconsistent&&a.rented>0?a.ca/a.rented:null;
     return a;
   });
-  const total=rows.reduce((a,r)=>{for(const k of ['ca','charges','net','rented','available','gain','missing'])a[k]+=r[k];a.inconsistent||=r.inconsistent;return a;},{ca:0,charges:0,net:0,rented:0,available:0,gain:0,missing:0,inconsistent:false});
+  const total=rows.reduce((a,r)=>{for(const k of ['ca','charges','net','rented','available','gain','missing'])a[k]+=r[k];a.inconsistent||=r.inconsistent;a.estimated||=r.estimated;return a;},{ca:0,charges:0,net:0,rented:0,available:0,gain:0,missing:0,inconsistent:false,estimated:false});
   total.occupancy=occupationRate(total.rented,total.available,total.inconsistent);total.daily=!total.inconsistent&&total.rented>0?total.ca/total.rented:null;
   return {rows,total};
 }
@@ -5196,14 +5203,14 @@ function proRender(){
   document.getElementById('proPeriod').textContent=(proMonth==='all'?'Année entière':MOIS[Number(proMonth)])+' '+year;
   const idx=buildEntretiensIndex(),gain=bookingGainIndex(bookings(),db.vehicles,year);
   const {rows,total:t}=proMetrics(db.vehicles,year,proMonth,(v,y,m)=>getLigneMensuelle(v,y,m,idx),gain);
-  const money=n=>escapeHTML(fmtEur(n)),pct=n=>n===null?'—':escapeHTML(fmtPct(n)),ratio=t.inconsistent?'À vérifier':pct(t.occupancy);
+  const money=n=>escapeHTML(fmtEur(n)),pct=n=>n===null?'—':escapeHTML(fmtPct(n)),ratio=t.inconsistent?'À vérifier':pct(t.occupancy)+(t.estimated&&t.occupancy!==null?' (estimé)':'');
   const kpi=(title,val,note,cls='')=>'<div class="pro-kpi '+cls+'"><span>'+title+'</span><strong>'+val+'</strong><small>'+note+'</small></div>';
   document.getElementById('proKpis').innerHTML=[
     kpi('CA enregistré',money(t.ca),'Imports et saisies existants'),
     kpi('Résultat d’exploitation',money(t.net),'Charges suivies : '+money(t.charges),t.net<0?'negative':'positive'),
     kpi('Gains réservés',money(t.gain/100),(t.missing?'Montants incomplets · ':'')+(gain.duplicates?'Doublons exclus sur l’année · ':'')+'Non additionnés au CA','forecast'),
     kpi('Occupation déclarée',ratio,t.rented+' / '+t.available+' jours disponibles'),
-    kpi('CA / jour loué',t.daily===null||t.inconsistent?'—':money(t.daily),'D’après les jours enregistrés')
+    kpi('CA / jour loué',t.daily===null||t.inconsistent?'—':money(t.daily),t.estimated?'Estimation à partir des durées importées':'D’après les jours enregistrés')
   ].join('');
   const op=proOperations(db.vehicles,bookings(),now),alerts=[];
   const label=v=>escapeHTML(v.modele||'Véhicule')+' · '+escapeHTML(v.immat||'Sans plaque');
@@ -5228,7 +5235,7 @@ function proRender(){
   document.getElementById('proActions').innerHTML=alerts.length?alerts.slice(0,25).map(a=>'<div class="pro-alert '+a.level+'"><div><strong>'+escapeHTML(a.title)+'</strong><p>'+escapeHTML(a.detail)+'</p></div><button class="btn btn-outline" data-action="pro-go" data-dest="'+a.tab+'" data-anchor="'+a.anchor+'" data-vehicle="'+escapeHTML(a.vehicle)+'">Voir</button></div>').join('')+(alerts.length>25?'<p class="pro-note">'+(alerts.length-25)+' autres alertes : consulter le planning et les dépenses.</p>':''):'<p class="pro-note">Aucune action détectée dans les données chargées.</p>';
   document.getElementById('proFleet').innerHTML=rows.length?rows.map(r=>{
     const s=op.status.find(s=>s.vehicle.id===r.vehicle.id),next=s.until?'Retour : '+bookingHuman.format(new Date(s.until)):s.next?'Prochain départ : '+bookingHuman.format(new Date(s.next.start)):'Aucun prochain départ dans le planning';
-    const occ=r.inconsistent?'À vérifier':pct(r.occupancy),width=r.inconsistent?0:Math.min(100,Math.max(0,(r.occupancy||0)*100));
+    const occ=r.inconsistent?'À vérifier':pct(r.occupancy)+(r.estimated&&r.occupancy!==null?' (estimé)':''),width=r.inconsistent?0:Math.min(100,Math.max(0,(r.occupancy||0)*100));
     return '<article class="pro-vehicle"><div class="pro-vehicle-head"><div><strong>'+label(r.vehicle)+'</strong><p>'+escapeHTML(next)+'</p></div><span class="pro-pill '+s.tone+'">'+escapeHTML(s.status)+'</span></div><div class="pro-vehicle-numbers"><div><small>CA enregistré</small><b>'+money(r.ca)+'</b></div><div><small>Résultat</small><b class="'+(r.net<0?'negative':'positive')+'">'+money(r.net)+'</b></div><div><small>Réservé</small><b>'+money(r.gain/100)+(r.missing?' *':'')+'</b></div></div><div class="pro-occupancy"><span>Occupation déclarée</span><b>'+occ+'</b></div><div class="pro-track"><div style="width:'+width+'%"></div></div><p class="pro-note">'+r.rented+' / '+r.available+' jours · CA/jour : '+(r.daily===null||r.inconsistent?'—':money(r.daily))+'</p></article>';
   }).join(''):'<p class="pro-note">Ajoutez vos véhicules pour afficher leurs indicateurs.</p>';
 }

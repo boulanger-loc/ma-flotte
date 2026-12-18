@@ -497,6 +497,12 @@ button,input,select,textarea{font-family:inherit}input,select,textarea{max-width
 @media(max-width:370px){.workspace-subnav button{font-size:.82rem;padding:7px 8px}.pro-kpi strong{font-size:1.07rem}.pro-kpi small{font-size:.78rem}.acq-inputs{grid-template-columns:minmax(0,1fr)}.m-nav-item span:last-child{font-size:.67rem}}
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{scroll-behavior:auto!important;transition:none!important;animation-duration:.01ms!important}}
 </style>
+<style id="daily-comfort">
+#dailyDashboard[hidden]{display:none}.daily-head,.daily-panel-head{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}.daily-head{margin-bottom:13px}.daily-head h3{font-size:1.28rem;color:var(--primary);margin-bottom:3px}.daily-date{font-size:.92rem}.daily-switch{display:flex;gap:6px;background:#e6edf4;border-radius:10px;padding:4px}.daily-switch .btn{min-height:44px;background:transparent;border:0;color:#36516b}.daily-switch .btn[aria-pressed=true]{background:#fff;color:#143f65;box-shadow:0 1px 5px #102e4920}.daily-sync{border:1px solid #e7ad72;background:#fff7e8;border-radius:10px;padding:12px;color:#825109;margin:10px 0}.daily-sync[hidden]{display:none}
+.daily-kpis{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin:12px 0 18px}.daily-kpi{background:#fff;border:1px solid var(--border);border-radius:12px;padding:15px;display:grid;gap:4px;min-width:0;border-top:3px solid #69839a}.daily-kpi.departure{border-top-color:#246da6}.daily-kpi.return{border-top-color:#d18733}.daily-kpi strong{font-size:1.8rem;line-height:1.1;color:var(--primary);font-variant-numeric:tabular-nums}.daily-kpi span{font-size:.94rem;font-weight:650;color:#253d54}.daily-kpi small{font-size:.875rem;color:var(--muted);line-height:1.35}
+.daily-grid{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,1fr);gap:14px;align-items:start}.daily-panel{padding:16px;border:1px solid var(--border);border-radius:12px;background:white;min-width:0;box-shadow:0 2px 6px #1e3d5810}.daily-panel-head{margin-bottom:12px}.daily-panel h3{font-size:1.08rem;color:var(--primary)}.daily-event{display:grid;grid-template-columns:70px minmax(0,1fr);gap:12px;padding:13px 0;border-top:1px solid #e3eaf0}.daily-time{display:flex;flex-direction:column;align-items:center;gap:3px;background:#eaf3fa;border-radius:8px;padding:8px 4px;color:#174e7a;font-size:1.1rem;font-weight:750;font-variant-numeric:tabular-nums;align-self:start}.daily-time span{font-size:.78rem;font-weight:650}.daily-event.return .daily-time{background:#fff3e1;color:#93591c}.daily-event-main{display:grid;gap:5px;min-width:0}.daily-event-main strong,.daily-action strong,.daily-car strong{font-size:1rem;overflow-wrap:anywhere}.daily-event-main p,.daily-action p,.daily-car p{font-size:.9rem;color:var(--muted);line-height:1.4;margin:0}.daily-event-main p.daily-warning{color:#a34817;font-weight:650}.daily-event-buttons{display:flex;gap:6px;flex-wrap:wrap;margin-top:3px}.daily-empty{padding:13px;background:#f4f7fa;border-radius:8px;color:var(--muted);font-size:.95rem;line-height:1.5}.daily-action{display:flex;align-items:start;gap:8px;justify-content:space-between;border-left:3px solid #d18733;background:#fff8ee;padding:10px;margin-bottom:8px;border-radius:6px}.daily-action.danger{border-left-color:#b91c1c;background:#fff1f2}.daily-action .btn{flex-shrink:0}.daily-action p{margin-top:4px}.daily-fleet-panel{margin-top:14px}.daily-note{margin-top:10px;margin-bottom:12px}.daily-fleet{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,240px),1fr));gap:10px}.daily-car{border:1px solid #dce4ec;border-radius:10px;padding:12px;display:grid;gap:7px;align-items:start}.daily-car .pro-pill{justify-self:start}.daily-car .btn{justify-self:start}
+@media(max-width:1150px){.daily-grid{grid-template-columns:1fr}}@media(max-width:950px){.daily-kpis{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.daily-kpi{padding:12px}.daily-kpi strong{font-size:1.5rem}.daily-panel{padding:13px}.daily-head h3{font-size:1.18rem}.daily-event{grid-template-columns:63px minmax(0,1fr);gap:9px}.daily-event-buttons .btn{flex:1 1 100px}.daily-kpi small{font-size:.84rem}.daily-fleet{grid-template-columns:1fr}.daily-action{flex-wrap:wrap}.daily-action .btn{margin-left:auto}.daily-panel-head .btn{font-size:.85rem}.daily-head .daily-switch{flex:1}.daily-switch .btn{flex:1}}
+</style>
 </head>
 <body>
 
@@ -572,6 +578,17 @@ button,input,select,textarea{font-family:inherit}input,select,textarea{max-width
       </div>
     </div>
 
+    <section id="dailyDashboard" data-workspace-group="daily" hidden>
+      <div class="daily-head"><div><h3>Gestion quotidienne</h3><p id="dailyDate" class="pro-note"></p></div><div class="daily-switch" role="group" aria-label="Jour des opérations"><button type="button" class="btn btn-outline" data-action="daily-day" data-offset="0" aria-pressed="true">Aujourd’hui</button><button type="button" class="btn btn-outline" data-action="daily-day" data-offset="1" aria-pressed="false">Demain</button></div></div>
+      <div id="dailySync" class="daily-sync" role="status" hidden></div>
+      <div class="daily-kpis" id="dailyKpis"></div>
+      <div class="daily-grid">
+        <section class="daily-panel"><div class="daily-panel-head"><h3>Départs et retours</h3><button type="button" class="btn btn-outline" data-action="daily-planning">Planning</button></div><div id="dailyAgenda"></div></section>
+        <section class="daily-panel"><div class="daily-panel-head"><h3>Actions prioritaires</h3><button type="button" class="btn btn-outline" data-tab="dashboard" data-workspace-dest="overview">Toutes les alertes</button></div><div id="dailyActions"></div></section>
+      </div>
+      <section class="daily-panel daily-fleet-panel"><div class="daily-panel-head"><h3>État de la flotte maintenant</h3><button class="btn btn-outline" data-tab="depenses" data-workspace-dest="maintenance">Entretien</button></div><p class="pro-note daily-note">État estimé depuis le planning interne et les immobilisations déclarées, sans confirmation en direct de Turo ou Getaround.</p><div id="dailyFleet" class="daily-fleet"></div></section>
+      <p class="pro-note daily-note">Les horaires passés ne prouvent pas qu’un départ ou un retour a eu lieu. Contrôlez les véhicules et les plateformes avant de les proposer à la location.</p>
+    </section>
     <div id="proDashboard" hidden data-workspace-group="overview">
       <div class="pro-header"><div><h3>Pilotage de la flotte</h3><span class="pro-note" id="proPeriod"></span></div><label class="pro-note">Période financière <select id="proMonth"><option value="all">Année entière</option><option value="0">Janvier</option><option value="1">Février</option><option value="2">Mars</option><option value="3">Avril</option><option value="4">Mai</option><option value="5">Juin</option><option value="6">Juillet</option><option value="7">Août</option><option value="8">Septembre</option><option value="9">Octobre</option><option value="10">Novembre</option><option value="11">Décembre</option></select></label></div>
       <div class="pro-kpis" id="proKpis"></div>
@@ -2504,7 +2521,7 @@ function importLegacyExcelWorkbook(workbook, fileName) {
 // ============================================================================
 // Navigation ergonomique : les sections restent dans le DOM et leurs données demeurent intactes.
 const workspaceViews = {
-  dashboard: [['overview','Vue d’ensemble'],['annual','Bilan annuel'],['gmail','Suivi Gmail'],['notifications','Notifications']],
+  dashboard: [['daily','Aujourd’hui'],['overview','Vue d’ensemble'],['annual','Bilan annuel'],['gmail','Suivi Gmail'],['notifications','Notifications']],
   planning: [['calendar','Calendrier'],['inbox','Réservations reçues'],['availability','Blocages à vérifier']],
   details: [['monthly','Détails mensuels'],['journal','Virements & journal Gmail']],
   depenses: [['maintenance','Carnet d’entretien'],['vehicle','Véhicule & coûts fixes'],['expenses','Dépenses'],['immobilisations','Immobilisations']],
@@ -2548,7 +2565,7 @@ function toggleMobileMenu() {
 document.addEventListener('keydown',e=>{if(e.key==='Escape')closeWorkspaceMenu();});
 
 function goDashboard() {
-  showTab("dashboard","overview");
+  showTab("dashboard","daily");
   window.scrollTo({ top: 0, behavior: "instant" });
 }
 
@@ -4428,7 +4445,7 @@ function bookingSave(e){
   if(conflicts.length&&!document.getElementById('bookingAcknowledge').checked){document.getElementById('bookingConfirmConflict').style.display='block';return bookingSetError(`Conflit avec ${conflicts.length} créneau(x) : ${conflicts.map(x=>bookingSources[x.platform]+' du '+bookingHuman.format(new Date(x.start))).join(', ')}. Vérifiez les disponibilités des plateformes.`);}
   r=calendarCarry(existing,r);
   if(ctx.emailReview || existing?.source==='email')r.source='email';
-  db.reservations=calendarInvalidateConflicts([...bookings().filter(x=>x.id!==r.id),r]); saveDB();markAllDirty();bookingWeekStart=bookingMonday(bookingLocal(r.start).slice(0,10));bookingClose();renderBookingPlanning();showToast('Créneau enregistré localement — synchronisation en cours');
+  db.reservations=calendarInvalidateConflicts([...bookings().filter(x=>x.id!==r.id),r]); saveDB();markAllDirty();bookingWeekStart=bookingMonday(bookingLocal(r.start).slice(0,10));bookingClose();renderBookingPlanning();if(activeTabId==='dashboard')proRender();showToast('Créneau enregistré localement — synchronisation en cours');
 }
 function bookingRange(start,end,r){return r.start<end&&r.end>start;}
 function renderBookingPlanning(){
@@ -4885,8 +4902,55 @@ function proOperations(vehicles,rows,now){
   });
   return {status,conflicts,pending,returns,departures,future,orphaned:rows.filter(r=>r.status==='confirmed'&&!known.has(r.vehicleId)&&Date.parse(r.end)>now)};
 }
+function dailyOperations(vehicles,rows,now,offset=0){
+  const today=bookingLocal(now).slice(0,10),day=bookingDatePlus(today,offset===1?1:0);
+  const known=new Set(vehicles.map(v=>v.id));
+  const rentals=rows.filter(r=>r.status==='confirmed'&&['turo','getaround'].includes(r.platform)&&Number.isFinite(Date.parse(r.start))&&Number.isFinite(Date.parse(r.end))&&Date.parse(r.start)<Date.parse(r.end));
+  const conflicts=bookingPairs(rows),conflictIds=new Set(conflicts.flatMap(p=>p.map(r=>r.id)));
+  const events=[];
+  for(const r of rentals){
+    const start=Date.parse(r.start),end=Date.parse(r.end);
+    const matched=known.has(r.vehicleId);
+    if(bookingLocal(start).slice(0,10)===day)events.push({kind:'departure',r,at:start,passed:start<=now,matched,conflict:conflictIds.has(r.id)});
+    if(bookingLocal(end).slice(0,10)===day){
+      const next=matched?rentals.filter(x=>x.id!==r.id&&x.vehicleId===r.vehicleId&&Date.parse(x.start)>=end).sort((a,b)=>Date.parse(a.start)-Date.parse(b.start))[0]:null;
+      const gap=next?(Date.parse(next.start)-end)/60000:null;
+      events.push({kind:'return',r,at:end,passed:end<=now,matched,conflict:conflictIds.has(r.id),next:next||null,gap});
+    }
+  }
+  events.sort((a,b)=>a.at-b.at||(a.kind===b.kind?0:a.kind==='return'?-1:1)||String(a.r.id).localeCompare(String(b.r.id)));
+  return {day,events,departures:events.filter(e=>e.kind==='departure').length,returns:events.filter(e=>e.kind==='return').length,shortTurnarounds:events.filter(e=>e.kind==='return'&&e.gap!==null&&e.gap<120).length};
+}
+let dailyOffset=0;
+function dailyReset(){dailyOffset=0;const root=document.getElementById('dailyDashboard');if(root)root.hidden=true;for(const id of ['dailyDate','dailyKpis','dailyAgenda','dailyActions','dailyFleet','dailySync'])document.getElementById(id)?.replaceChildren();}
+function dailyRender(op,now,alerts){
+  const root=document.getElementById('dailyDashboard');if(!root)return;
+  root.hidden=false;
+  const d=dailyOperations(db.vehicles,bookings(),now,dailyOffset);
+  const esc=escapeHTML,fmt=new Intl.DateTimeFormat('fr-FR',{timeZone:'UTC',weekday:'long',day:'numeric',month:'long',year:'numeric'});
+  document.getElementById('dailyDate').textContent=fmt.format(new Date(d.day+'T12:00Z'))+' · Heure de Paris';
+  root.querySelectorAll('[data-action="daily-day"]').forEach(b=>b.setAttribute('aria-pressed',String(Number(b.dataset.offset)===dailyOffset)));
+  const caution=document.getElementById('dailySync');caution.hidden=!(syncState.conflict||syncState.pending);caution.textContent='Synchronisation à vérifier : certaines modifications locales ne sont peut-être pas encore enregistrées en ligne.';
+  const free=op.status.filter(s=>s.status==='Libre dans le planning').length,rented=op.status.filter(s=>s.status==='En location (planning)').length;
+  const kpi=(title,n,sub,cls='')=>'<div class="daily-kpi '+cls+'"><span>'+title+'</span><strong>'+n+'</strong><small>'+sub+'</small></div>';
+  document.getElementById('dailyKpis').innerHTML=[kpi('Départs',d.departures,'Créneaux du jour','departure'),kpi('Retours',d.returns,'Contrôles à prévoir','return'),kpi('Libres',free,'Maintenant, planning interne'),kpi('En location',rented,'Maintenant, planning interne')].join('');
+  document.getElementById('dailyAgenda').innerHTML=d.events.length?d.events.map(e=>{
+    const r=e.r, label=bookingVehicleLabel(r.vehicleId,r.vehicleLabel), isReturn=e.kind==='return';
+    const warning=!e.matched?'Véhicule à rapprocher':e.conflict?'Conflit de créneaux':isReturn&&e.gap!==null&&e.gap<120?'Moins de 2 h avant le prochain départ':'';
+    const detail=e.passed?(isReturn?'Horaire passé · retour à confirmer':'Horaire passé · départ à confirmer'):(isReturn?'Retour prévu · contrôle et nettoyage à prévoir':'Départ prévu');
+    const next=isReturn&&e.next?'Prochain départ : '+bookingHuman.format(new Date(e.next.start)):'';
+    return '<article class="daily-event '+(isReturn?'return':'departure')+'"><div class="daily-time">'+esc(bookingLocal(e.at).slice(11))+'<span>'+(isReturn?'Retour':'Départ')+'</span></div><div class="daily-event-main"><strong>'+esc(label)+'</strong><div><span class="booking-label '+esc(r.platform)+'">'+esc(bookingSources[r.platform])+'</span></div><p>'+esc(detail)+'</p>'+(next?'<p>'+esc(next)+'</p>':'')+(warning?'<p class="daily-warning">'+esc(warning)+'</p>':'')+'<div class="daily-event-buttons"><button type="button" class="btn btn-outline" data-action="booking-edit" data-booking-id="'+esc(r.id)+'">Réservation</button>'+(isReturn&&e.passed&&e.matched?'<button type="button" class="btn btn-outline" data-action="daily-cleaning" data-vehicle="'+esc(r.vehicleId)+'">Saisir un lavage</button>':'')+'</div></div></article>';
+  }).join(''):'<p class="daily-empty">Aucun départ ni retour prévu dans le planning pour ce jour.</p>';
+  const actionRows=alerts.filter(a=>a.level!=='info');
+  document.getElementById('dailyActions').innerHTML=actionRows.length?actionRows.slice(0,6).map(a=>'<article class="daily-action '+esc(a.level)+'"><div><strong>'+esc(a.title)+'</strong><p>'+esc(a.detail)+'</p></div><button type="button" class="btn btn-outline" data-action="pro-go" data-dest="'+esc(a.tab)+'" data-anchor="'+esc(a.anchor)+'" data-vehicle="'+esc(a.vehicle)+'">Traiter</button></article>').join('')+(actionRows.length>6?'<button type="button" class="btn btn-outline" data-tab="dashboard" data-workspace-dest="overview">Voir les '+actionRows.length+' alertes</button>':''):'<p class="daily-empty">Aucune alerte prioritaire détectée dans les données disponibles.</p>';
+  document.getElementById('dailyFleet').innerHTML=op.status.length?op.status.map(s=>{
+    const v=s.vehicle,next=s.until?'Retour prévu : '+bookingHuman.format(new Date(s.until)):s.next?'Départ prévu : '+bookingHuman.format(new Date(s.next.start)):'Aucun prochain départ enregistré';
+    return '<article class="daily-car"><strong>'+esc(bookingVehicleLabel(v.id,''))+'</strong><span class="pro-pill '+esc(s.tone)+'">'+esc(s.status)+'</span><p>'+esc(next)+'</p><button type="button" class="btn btn-outline" data-action="pro-go" data-dest="depenses" data-anchor="maintenanceCard" data-vehicle="'+esc(v.id)+'">Fiche entretien</button></article>';
+  }).join(''):'<p class="daily-empty">Aucun véhicule enregistré.</p>';
+}
 let proYear=null,proMonth='all',proInboxState=null,proInboxCount=null,proInboxTime=0,proInboxBusy=false,proInboxEpoch=0;
 function proReset(){
+  dailyReset();
   proYear=null;proMonth='all';proInboxState=null;proInboxCount=null;proInboxTime=0;proInboxBusy=false;proInboxEpoch++;
   for(const id of ['proKpis','proFleet','proActions','proActivity'])document.getElementById(id)?.replaceChildren();
 }
@@ -4905,7 +4969,7 @@ async function proInboxLoad(force=false){
 function proRender(){
   const root=document.getElementById('proDashboard');if(!root)return;
   const mask=!isCurrentState(syncState)||!syncState.ready;
-  root.hidden=mask;if(mask){for(const id of ['proKpis','proFleet','proActions','proActivity'])document.getElementById(id)?.replaceChildren();return;}
+  root.hidden=mask;if(mask){dailyReset();for(const id of ['proKpis','proFleet','proActions','proActivity'])document.getElementById(id)?.replaceChildren();return;}
   const today=bookingToday(),year=db.year,now=Date.now();
   if(proYear!==year){proYear=year;proMonth=Number(today.slice(0,4))===year?String(Number(today.slice(5,7))-1):'all';}
   const sel=document.getElementById('proMonth');sel.value=proMonth;
@@ -4936,6 +5000,7 @@ function proRender(){
   for(const r of op.returns)add('info','Retour prévu dans les 24 h',bookingVehicleLabel(r.vehicleId,r.vehicleLabel)+' · '+bookingHuman.format(new Date(r.end))+' · prévoir contrôle / nettoyage','planning','bookingCalendar');
   for(const r of op.departures)add('info','Départ prévu dans les 24 h',bookingVehicleLabel(r.vehicleId,r.vehicleLabel)+' · '+bookingHuman.format(new Date(r.start)),'planning','bookingCalendar');
   const rk={danger:0,warn:1,info:2};alerts.sort((a,b)=>rk[a.level]-rk[b.level]);
+  dailyRender(op,now,alerts);
   document.getElementById('proActivity').innerHTML=[
     ['En location',op.status.filter(s=>s.status==='En location (planning)').length],
     ['Réservations à venir',op.future.length],['Retours / 24 h',op.returns.length],['Actions à vérifier',alerts.filter(a=>a.level!=='info').length]
@@ -4956,7 +5021,7 @@ setInterval(()=>{if((activeTabId==="dashboard"||activeTabId==="details")&&!docum
 document.addEventListener("click", (e) => {
   const tabBtn = e.target.closest("[data-tab]");
   if (tabBtn) {
-    showTab(tabBtn.dataset.tab,tabBtn.dataset.workspaceDest);
+    showTab(tabBtn.dataset.tab,tabBtn.dataset.workspaceDest||(tabBtn.dataset.tab==='dashboard'&&tabBtn.matches('.nav-btn,.m-nav-item')?'daily':undefined));
     return;
   }
 
@@ -4965,8 +5030,11 @@ document.addEventListener("click", (e) => {
   const act = actionEl.dataset.action;
 
   switch (act) {
+    case "daily-day": dailyOffset=actionEl.dataset.offset==='1'?1:0;proRender();break;
+    case "daily-planning": bookingWeekStart=bookingMonday(bookingDatePlus(bookingToday(),dailyOffset));bookingFilter='all';showTab('planning','calendar');break;
+    case "daily-cleaning": if(isCurrentState(syncState)&&syncState.ready&&!syncState.conflict&&db.vehicles.some(v=>v.id===actionEl.dataset.vehicle)){openQuickExpenseModal();document.getElementById('qeVehSelect').value=actionEl.dataset.vehicle;document.getElementById('qeDate').value=bookingToday();}else showToast('Synchronisez la flotte avant de saisir le lavage.');break;
     case "pro-refresh": void proInboxLoad(true);void mailFinanceLoad(true);proRender();break;
-    case "pro-go": {const t=actionEl.dataset.dest,a=actionEl.dataset.anchor;if(["dashboard","planning","depenses","details"].includes(t)){showTab(t);if(t==="depenses"&&db.vehicles.some(v=>v.id===actionEl.dataset.vehicle)){document.getElementById("depVehSelect").value=actionEl.dataset.vehicle;renderDepenses();}if(a)workspaceReveal(t,a);}break;}
+    case "pro-go": {const t=actionEl.dataset.dest,a=actionEl.dataset.anchor;if(["dashboard","planning","depenses","details"].includes(t)){showTab(t);if(t==="depenses"&&db.vehicles.some(v=>v.id===actionEl.dataset.vehicle)){document.getElementById("depVehSelect").value=actionEl.dataset.vehicle;renderDepenses();}if(a)workspaceReveal(t,a);else if(t==='dashboard')workspaceSet(t,'overview',true);else if(t==='planning')workspaceSet(t,'calendar',true);}break;}
     case "mail-finance-refresh": void mailFinanceLoad(true); break;
     case "calendar-assist-toggle": calendarShowReviewed=!calendarShowReviewed; calendarAssistRender(); break;
     case "calendar-assist-confirm": calendarAssistConfirm(actionEl.dataset.taskKey,false); break;

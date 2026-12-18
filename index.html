@@ -437,6 +437,7 @@
 
       <div class="card">
         <h3>Synthèse Annuelle de la Flotte</h3>
+        <p style="font-size:.87rem;color:var(--muted);margin:8px 0;">Gains réservés : estimation répartie selon la durée réelle de location. Ne pas additionner au CA enregistré (qui peut déjà inclure la réservation). * Montants incomplets.</p>
         <div class="table-wrap">
           <table id="syntheseTable"></table>
         </div>
@@ -489,6 +490,7 @@
         <span style="font-size:0.8rem; color:var(--muted); margin-left:auto;">💡 Modifiez le nettoyage directement dans les cases jaunes</span>
       </div>
 
+      <p style="font-size:.87rem;color:var(--muted);margin:8px 0;">Gains réservés = montants annoncés des réservations confirmées, au prorata de chaque mois. Distincts du CA enregistré. * Montants à compléter.</p>
       <div class="details-scroll-box" id="detailsScrollBox">
         <table id="detailsTable"></table>
       </div>
@@ -630,7 +632,8 @@
       <div class="booking-date-fields"><label>Début (heure de Paris)<input id="bookingStart" type="datetime-local" required></label><label>Fin (heure de Paris)<input id="bookingEnd" type="datetime-local" required></label></div>
       <label>Référence (facultative)<input id="bookingReference" type="text" maxlength="120" placeholder="N° de réservation ou motif"></label>
       <label>Statut<select id="bookingStatus" required><option value="" disabled>Choisir le statut</option><option value="confirmed">Confirmée</option><option value="cancelled">Annulée</option></select></label>
-      <label id="bookingEmailConfirmWrap" style="display:none;"><span><input id="bookingEmailReviewConfirmed" type="checkbox" style="width:auto;"> J’ai vérifié la plateforme, le véhicule, les dates, les heures et le statut dans l’e-mail original.</span></label>
+      <label>Gain annoncé (€) — facultatif<input id="bookingGain" inputmode="decimal" type="text" maxlength="24" placeholder="Ex. 120,50"><small style="color:var(--muted);">Montant hôte prévu, pas le prix payé par le locataire.</small></label>
+      <label id="bookingEmailConfirmWrap" style="display:none;"><span><input id="bookingEmailReviewConfirmed" type="checkbox" style="width:auto;"> J’ai vérifié la plateforme, le véhicule, les dates, les heures, le statut et le gain annoncé dans l’e-mail original.</span></label>
       <div id="bookingFormError" role="alert"></div>
       <label id="bookingConfirmConflict" style="font-weight:500;display:none;"><span><input id="bookingAcknowledge" type="checkbox" style="width:auto;"> Je souhaite conserver ce créneau malgré le conflit détecté.</span></label>
       <div class="modal-actions"><button class="btn btn-outline" type="button" data-action="booking-close">Fermer</button><button class="btn btn-success" type="submit">Enregistrer</button></div>
@@ -2227,6 +2230,10 @@ function renderDashboard() {
 
   let totCA = 0, totChg = 0, totBen = 0, totJours = 0, totDispo = 0;
   let totTuroYear = 0, totGAYear = 0;
+  const gainIndex=bookingGainIndex(bookings(),db.vehicles,year);
+  const gainTotal=gainIndex.totals.reduce((a,g)=>a+g.turo+g.getaround,0);
+  const gainNote=[gainIndex.missing?gainIndex.missing+' montant(s) à compléter':'',gainIndex.duplicates?gainIndex.duplicates+' réservation(s) en doublon à vérifier':''].filter(Boolean).join(' · ');
+
 
   let headHtml = `<tr><th>Indicateur</th>${MOIS.map(m => `<th>${m}</th>`).join("")}<th>TOTAL ANNUEL</th></tr>`;
   let rowCA = [], rowChg = [], rowJours = [], rowBen = [], rowOcc = [];
@@ -2269,9 +2276,14 @@ function renderDashboard() {
       <div class="sub-kpi">${totJours} jours loués sur ${year}</div>
     </div>
     <div class="kpi-card">
-      <div class="label">CA Total (${year})</div>
+      <div class="label">CA enregistré (${year})</div>
       <div class="value">${fmtEur(totCA)}</div>
       <div class="sub-kpi">Moy. ${fmtEur(moyCAMois)} / mois</div>
+    </div>
+    <div class="kpi-card" style="border-top:3px solid #7c3aed;">
+      <div class="label">Gains réservés (${year})</div>
+      <div class="value">${fmtEur(gainTotal/100)}</div>
+      <div class="sub-kpi">Montants annoncés, hors CA enregistré${gainNote?' · '+escapeHTML(gainNote):''}</div>
     </div>
     <div class="kpi-card">
       <div class="label">Charges Totales (${year})</div>
@@ -2293,7 +2305,8 @@ function renderDashboard() {
   document.getElementById("syntheseTable").innerHTML = `
     <thead>${headHtml}</thead>
     <tbody>
-      <tr><td><b>Total CA Flotte (€)</b></td>${rowCA.map(v => `<td>${v}</td>`).join("")}<td><b>${fmtEur(totCA)}</b></td></tr>
+      <tr><td><b>CA enregistré Flotte (€)</b></td>${rowCA.map(v => `<td>${v}</td>`).join("")}<td><b>${fmtEur(totCA)}</b></td></tr>
+      <tr style="color:#6d28d9;"><td><b>Gains réservés (€)</b></td>${gainIndex.totals.map(g=>`<td>${fmtEur((g.turo+g.getaround)/100)}${g.missing?' *':''}</td>`).join('')}<td><b>${fmtEur(gainTotal/100)}</b></td></tr>
       <tr><td><b>Total Charges (€)</b></td>${rowChg.map(v => `<td>${v}</td>`).join("")}<td><b>${fmtEur(totChg)}</b></td></tr>
       <tr><td><b>Jours Loués Flotte</b></td>${rowJours.map(v => `<td>${v}</td>`).join("")}<td><b>${totJours}</b></td></tr>
       <tr class="total-row"><td>Bénéfice Net Flotte (€)</td>${rowBen.map(v => `<td>${v}</td>`).join("")}<td>${fmtEur(totBen)}</td></tr>
@@ -2452,11 +2465,12 @@ function renderDetails() {
   const filterMonth = document.getElementById("filterDetailMonth")?.value || "all";
   const filterVeh = document.getElementById("filterDetailVeh")?.value || "all";
   const vehiclesList = filterVeh === "all" ? db.vehicles : db.vehicles.filter(v => v.id === filterVeh);
+  const gainIndex=bookingGainIndex(bookings(),db.vehicles,year);
 
   let html = `
     <thead>
       <tr>
-        <th>Mois</th><th>Véhicule</th><th>CA Turo</th><th>CA Getaround</th><th>Total CA</th>
+        <th>Mois</th><th>Véhicule</th><th>CA Turo</th><th>CA Getaround</th><th>Total CA enregistré</th><th style="color:#6d28d9;">Gains réservés</th>
         <th>Assurance</th><th>Entretien</th><th>Nettoyage</th><th>Boîtier/Log.</th>
         <th>Total Charges</th><th>Bénéfice Net</th><th>Occupation</th>
       </tr>
@@ -2466,11 +2480,14 @@ function renderDetails() {
   for (let m = 0; m < 12; m++) {
     if (filterMonth !== "all" && Number(filterMonth) !== m) continue;
 
-    html += `<tr class="month-header"><td colspan="12">${MOIS[m].toUpperCase()} ${year}</td></tr>`;
+    html += `<tr class="month-header"><td colspan="13">${MOIS[m].toUpperCase()} ${year}</td></tr>`;
+    let sGain=0,sMissing=0;
     let sTuro = 0, sGA = 0, sCA = 0, sAss = 0, sEnt = 0, sNet = 0, sBoi = 0, sChg = 0, sBen = 0, sJL = 0, sJD = 0;
 
     vehiclesList.forEach(v => {
       const l = getLigneMensuelle(v, year, m, entIndex);
+      const g=gainIndex.map.get(v.id+':'+m)||{turo:0,getaround:0,missing:0};
+      const gtotal=g.turo+g.getaround;sGain+=gtotal;sMissing+=g.missing;
       sTuro += l.caTuro; sGA += l.caGA; sCA += l.caTotal;
       sAss += l.assurance; sEnt += l.entretien; sNet += l.nettoyage; sBoi += l.boitierLogiciel;
       sChg += l.chargesTotal; sBen += l.benefice; sJL += l.joursLoues; sJD += l.joursDispo;
@@ -2484,6 +2501,7 @@ function renderDetails() {
           <td>${fmtEur(l.caTuro)}</td>
           <td>${fmtEur(l.caGA)}</td>
           <td><b>${fmtEur(l.caTotal)}</b></td>
+          <td style="color:#6d28d9;"><b>${fmtEur(gtotal/100)}</b>${g.missing?` <small>(${g.missing} à compléter)</small>`:''}</td>
           <td>${fmtEur(l.assurance)}</td>
           <td>${fmtEur(l.entretien)}</td>
           <td><input class="cell-input" type="number" step="0.01" value="${l.nettoyage}" data-field="nettoyage" data-key="${escapeHTML(l.key)}"></td>
@@ -2499,7 +2517,7 @@ function renderDetails() {
     html += `
       <tr class="total-row" data-total-month="${m}">
         <td></td><td>Total ${MOIS[m]}</td>
-        <td>${fmtEur(sTuro)}</td><td>${fmtEur(sGA)}</td><td>${fmtEur(sCA)}</td>
+        <td>${fmtEur(sTuro)}</td><td>${fmtEur(sGA)}</td><td>${fmtEur(sCA)}</td><td>${fmtEur(sGain/100)}${sMissing?' *':''}</td>
         <td>${fmtEur(sAss)}</td><td>${fmtEur(sEnt)}</td><td class="tot-net">${fmtEur(sNet)}</td><td>${fmtEur(sBoi)}</td>
         <td class="tot-chg">${fmtEur(sChg)}</td><td class="tot-ben">${fmtEur(sBen)}</td><td>${renderOccupationBar(sJL, sJD, totOcc)}</td>
       </tr>
@@ -3374,8 +3392,54 @@ function bookingUTC(value) {
 function bookingDatePlus(day, n){const d=new Date(day+'T12:00:00Z');d.setUTCDate(d.getUTCDate()+n);return d.toISOString().slice(0,10);}
 function bookingMonday(day){const d=new Date(day+'T12:00:00Z');return bookingDatePlus(day,-((d.getUTCDay()+6)%7));}
 function bookingToday(){return bookingLocal(Date.now()).slice(0,10);}
+function bookingGainValid(c){return Number.isSafeInteger(c)&&c>=0&&c<=100000000;}
+function bookingGainInput(value){
+  const v=String(value??'').trim();
+  if(!v)return null;
+  if(!/^(?:\d+|\d{1,3}(?:[ \u00a0\u202f]\d{3})+)(?:[,.]\d{1,2})?$/.test(v))throw new Error('Gain invalide : indiquez uniquement un montant positif en euros (2 décimales maximum).');
+  const [whole,dec='']=v.replace(/[ \u00a0\u202f]/g,'').split(/[,.]/);
+  const c=Number(whole)*100+Number(dec.padEnd(2,'0'));
+  if(!bookingGainValid(c))throw new Error('Gain hors limites.');
+  return c;
+}
+function bookingGainField(c){return bookingGainValid(c)?(c/100).toFixed(2).replace('.',','):'';}
+function bookingGainDisplay(c){return bookingGainValid(c)?fmtEur(c/100):'À compléter';}
+// Paris month boundaries, prorating by elapsed milliseconds. Cumulative rounding
+// ensures the distributed integer cents always sum exactly to the announced gain.
+function gainMonthBoundary(year,month){
+  const d=new Date(Date.UTC(year,month,1)),v=d.toISOString().slice(0,10)+'T00:00';
+  const n=d.getTime(),matches=[1,2].map(h=>n-h*3600000).filter(x=>bookingLocal(x)===v);
+  return matches.length===1?matches[0]:NaN;
+}
+function gainForMonth(r,year,month){
+  const a=Date.parse(r.start),b=Date.parse(r.end),lo=Math.max(a,gainMonthBoundary(year,month)),hi=Math.min(b,gainMonthBoundary(year,month+1));
+  if(!Number.isFinite(lo)||!Number.isFinite(hi)||lo>=hi)return {cents:0,missing:0};
+  if(!bookingGainValid(r.gainCents))return {cents:0,missing:1};
+  const duration=BigInt(b-a),c=BigInt(r.gainCents);
+  const rounded=x=>(2n*c*BigInt(x-a)+duration)/(2n*duration);
+  return {cents:Number(rounded(hi)-rounded(lo)),missing:0};
+}
+function bookingGainIndex(rows,vehicles,year){
+  const map=new Map(),totals=Array.from({length:12},()=>({turo:0,getaround:0,missing:0}));
+  const knownVehicles=new Set(vehicles.map(v=>v.id)),refs=new Map();
+  for(const r of rows)if(r.platform!=='manual'&&r.reference){const k=r.platform+':'+r.reference.toLowerCase();refs.set(k,(refs.get(k)||0)+1);}
+  let missing=0,duplicates=0,known=0;
+  for(const r of rows){
+    if(r.status!=='confirmed'||!['turo','getaround'].includes(r.platform)||!knownVehicles.has(r.vehicleId)||!(Date.parse(r.start)<gainMonthBoundary(year,12)&&Date.parse(r.end)>gainMonthBoundary(year,0)))continue;
+    if(r.reference&&(refs.get(r.platform+':'+r.reference.toLowerCase())||0)>1){duplicates++;continue;}
+    if(bookingGainValid(r.gainCents))known++;else missing++;
+    for(let m=0;m<12;m++){
+      const g=gainForMonth(r,year,m),key=r.vehicleId+':'+m;
+      if(!g.cents&&!g.missing)continue;
+      if(!map.has(key))map.set(key,{turo:0,getaround:0,missing:0});
+      const v=map.get(key);v[r.platform]+=g.cents;v.missing+=g.missing;
+      totals[m][r.platform]+=g.cents;totals[m].missing+=g.missing;
+    }
+  }
+  return {map,totals,missing,duplicates,known};
+}
 function bookingValid(r){
-  return !!r&&typeof r==='object'&&typeof r.id==='string'&&r.id.length>0&&r.id.length<=100&&typeof r.vehicleId==='string'&&r.vehicleId.length>0&&r.vehicleId.length<=200&&typeof r.vehicleLabel==='string'&&r.vehicleLabel.length<=300&&Object.hasOwn(bookingSources,r.platform)&&['confirmed','cancelled'].includes(r.status)&&typeof r.start==='string'&&typeof r.end==='string'&&/^20\d\d-\d\d-\d\dT\d\d:\d\d:00\.000Z$/.test(r.start)&&/^20\d\d-\d\d-\d\dT\d\d:\d\d:00\.000Z$/.test(r.end)&&Number.isFinite(Date.parse(r.start))&&Number.isFinite(Date.parse(r.end))&&new Date(r.start).toISOString()===r.start&&new Date(r.end).toISOString()===r.end&&r.start<r.end&&typeof r.reference==='string'&&r.reference.length<=120;
+  return !!r&&typeof r==='object'&&typeof r.id==='string'&&r.id.length>0&&r.id.length<=100&&typeof r.vehicleId==='string'&&r.vehicleId.length>0&&r.vehicleId.length<=200&&typeof r.vehicleLabel==='string'&&r.vehicleLabel.length<=300&&Object.hasOwn(bookingSources,r.platform)&&['confirmed','cancelled'].includes(r.status)&&typeof r.start==='string'&&typeof r.end==='string'&&/^20\d\d-\d\d-\d\dT\d\d:\d\d:00\.000Z$/.test(r.start)&&/^20\d\d-\d\d-\d\dT\d\d:\d\d:00\.000Z$/.test(r.end)&&Number.isFinite(Date.parse(r.start))&&Number.isFinite(Date.parse(r.end))&&new Date(r.start).toISOString()===r.start&&new Date(r.end).toISOString()===r.end&&r.start<r.end&&typeof r.reference==='string'&&r.reference.length<=120&&(r.gainCents==null||(r.platform!=='manual'&&bookingGainValid(r.gainCents)));
 }
 function bookingValidArray(rs){return Array.isArray(rs)&&rs.every(bookingValid)&&new Set(rs.map(r=>r.id)).size===rs.length;}
 function bookingOverlap(a,b){return a.id!==b.id&&a.vehicleId===b.vehicleId&&a.status==='confirmed'&&b.status==='confirmed'&&a.start<b.end&&b.start<a.end;}
@@ -3415,6 +3479,7 @@ function bookingOpen(id){
   document.getElementById('bookingEnd').value=r?bookingLocal(r.end):day+'T18:00';
   document.getElementById('bookingReference').value=r?.reference||'';
   document.getElementById('bookingStatus').value=r?.status||'confirmed';
+  document.getElementById('bookingGain').value=bookingGainField(r?.gainCents);
   document.getElementById('bookingEmailConfirmWrap').style.display='none';
   document.getElementById('bookingEmailReviewConfirmed').checked=false;
   bookingSetError('');document.getElementById('bookingAcknowledge').checked=false;document.getElementById('bookingConfirmConflict').style.display='none';
@@ -3431,13 +3496,13 @@ function bookingSave(e){
   const vehicleId=read('bookingVehicle');const v=db.vehicles.find(x=>x.id===vehicleId);
   if(!v&&(!existing||existing.vehicleId!==vehicleId))return bookingSetError('Un véhicule valide est nécessaire.');
   let r;
-  try{r={id:existing?.id||crypto.randomUUID(),vehicleId,vehicleLabel:v?`${v.modele} (${v.immat||'sans plaque'})`:existing.vehicleLabel,platform:read('bookingPlatform'),start:bookingUTC(read('bookingStart')),end:bookingUTC(read('bookingEnd')),status:read('bookingStatus'),reference:read('bookingReference').trim()};if(!bookingValid(r))throw new Error('Vérifiez les dates : la fin doit être strictement après le début.');}catch(error){return bookingSetError(error.message);}
+  try{r={id:existing?.id||crypto.randomUUID(),vehicleId,vehicleLabel:v?`${v.modele} (${v.immat||'sans plaque'})`:existing.vehicleLabel,platform:read('bookingPlatform'),start:bookingUTC(read('bookingStart')),end:bookingUTC(read('bookingEnd')),status:read('bookingStatus'),reference:read('bookingReference').trim(),gainCents:bookingGainInput(read('bookingGain'))};if(r.platform==='manual'&&r.gainCents!==null)throw new Error('Une indisponibilité ne comporte pas de gain.');if(!bookingValid(r))throw new Error('Vérifiez les dates : la fin doit être strictement après le début.');}catch(error){return bookingSetError(error.message);}
   const duplicate=r.reference&&bookings().some(x=>x.id!==r.id&&x.platform===r.platform&&x.platform!=='manual'&&x.reference&&x.reference.toLowerCase()===r.reference.toLowerCase());
   if(duplicate)return bookingSetError('Cette référence de réservation existe déjà sur cette plateforme. Modifiez le créneau existant.');
   const conflicts=bookings().filter(x=>bookingOverlap(r,x));
   if(conflicts.length&&!document.getElementById('bookingAcknowledge').checked){document.getElementById('bookingConfirmConflict').style.display='block';return bookingSetError(`Conflit avec ${conflicts.length} créneau(x) : ${conflicts.map(x=>bookingSources[x.platform]+' du '+bookingHuman.format(new Date(x.start))).join(', ')}. Vérifiez les disponibilités des plateformes.`);}
   if(ctx.emailReview || existing?.source==='email')r.source='email';
-  db.reservations=[...bookings().filter(x=>x.id!==r.id),r]; saveDB();bookingWeekStart=bookingMonday(bookingLocal(r.start).slice(0,10));bookingClose();renderBookingPlanning();showToast('Créneau enregistré localement — synchronisation en cours');
+  db.reservations=[...bookings().filter(x=>x.id!==r.id),r]; saveDB();markAllDirty();bookingWeekStart=bookingMonday(bookingLocal(r.start).slice(0,10));bookingClose();renderBookingPlanning();showToast('Créneau enregistré localement — synchronisation en cours');
 }
 function bookingRange(start,end,r){return r.start<end&&r.end>start;}
 function renderBookingPlanning(){
@@ -3459,7 +3524,7 @@ function renderBookingPlanning(){
   const days=Array.from({length:7},(_,i)=>bookingDatePlus(bookingWeekStart,i));
   const rows=vs.filter(v=>bookingFilter==='all'||v.id===bookingFilter);
   cal.innerHTML=rows.length?`<table class="booking-calendar"><thead><tr><th scope="col">Véhicule</th>${days.map(d=>`<th scope="col" class="${d===bookingToday()?'booking-today':''}">${escapeHTML(bookingDayFmt.format(new Date(d+'T12:00Z')))}</th>`).join('')}</tr></thead><tbody>${rows.map(v=>`<tr><th scope="row">${escapeHTML(v.label)}</th>${days.map(d=>{const s=bookingUTC(d+'T00:00'),e=bookingUTC(bookingDatePlus(d,1)+'T00:00');return `<td class="${d===bookingToday()?'booking-today':''}">${active.filter(r=>r.vehicleId===v.id&&bookingRange(s,e,r)).map(r=>`<button class="booking-chip ${r.platform} ${ids.has(r.id)?'booking-conflict':''}" data-action="booking-edit" data-booking-id="${escapeHTML(r.id)}">${ids.has(r.id)?'⚠ ':''}${escapeHTML(bookingSources[r.platform])}<br>${escapeHTML(r.start>=s?bookingLocal(r.start).slice(11):'00:00')}–${escapeHTML(r.end<e?bookingLocal(r.end).slice(11):'24:00')}</button>`).join('')}</td>`;}).join('')}</tr>`).join('')}</tbody></table>`:`<p style="padding:16px;">Ajoutez un véhicule avant de créer une réservation.</p>`;
-  document.getElementById('bookingList').innerHTML=visible.length?visible.map(r=>`<article class="booking-item ${ids.has(r.id)?'conflict':''} ${r.status==='cancelled'?'cancelled':''}"><div><span class="booking-label ${r.platform}">${escapeHTML(bookingSources[r.platform])}</span> <span class="badge ${ids.has(r.id)?'badge-danger':r.status==='cancelled'?'badge-warn':'badge-ok'}">${ids.has(r.id)?'Conflit':escapeHTML(bookingStatusText(r))}</span><strong>${escapeHTML(bookingVehicleLabel(r.vehicleId,r.vehicleLabel))}</strong><p>${escapeHTML(bookingHuman.format(new Date(r.start)))} – ${escapeHTML(bookingHuman.format(new Date(r.end)))}</p>${r.reference?`<p>Réf. ${escapeHTML(r.reference)}</p>`:''}</div><button class="btn btn-outline" data-action="booking-edit" data-booking-id="${escapeHTML(r.id)}">Modifier</button></article>`).join(''):'<p style="color:var(--muted);">Aucun créneau sur cette semaine.</p>';
+  document.getElementById('bookingList').innerHTML=visible.length?visible.map(r=>`<article class="booking-item ${ids.has(r.id)?'conflict':''} ${r.status==='cancelled'?'cancelled':''}"><div><span class="booking-label ${r.platform}">${escapeHTML(bookingSources[r.platform])}</span> <span class="badge ${ids.has(r.id)?'badge-danger':r.status==='cancelled'?'badge-warn':'badge-ok'}">${ids.has(r.id)?'Conflit':escapeHTML(bookingStatusText(r))}</span><strong>${escapeHTML(bookingVehicleLabel(r.vehicleId,r.vehicleLabel))}</strong><p>${escapeHTML(bookingHuman.format(new Date(r.start)))} – ${escapeHTML(bookingHuman.format(new Date(r.end)))}</p>${r.reference?`<p>Réf. ${escapeHTML(r.reference)}</p>`:''}${r.platform!=='manual'&&r.status==='confirmed'?`<p>Gain annoncé : ${escapeHTML(bookingGainDisplay(r.gainCents))}</p>`:''}</div><button class="btn btn-outline" data-action="booking-edit" data-booking-id="${escapeHTML(r.id)}">Modifier</button></article>`).join(''):'<p style="color:var(--muted);">Aucun créneau sur cette semaine.</p>';
 }
 function bookingNavigate(delta){bookingWeekStart=delta===0?bookingMonday(bookingToday()):bookingDatePlus(bookingWeekStart,delta*7);renderBookingPlanning();}
 function bookingReset(){bookingClose();bookingEmailClose();bookingInboxReset();bookingFilter='all';bookingWeekStart=bookingMonday(bookingToday());}
@@ -3511,6 +3576,21 @@ function mailFields(lines,pattern){
 function mailVisibleText(raw){
   // Un copier-coller peut contenir des tableaux Markdown ou des sauts HTML : on n'exécute jamais ce contenu.
   return String(raw||'').replace(/<br\s*\/?\s*>/gi,'\n').replace(/!?\[([^\]\n]*)\]\(https?:\/\/[^)\n]*\)/gi,'$1').replace(/https?:\/\/[^\s)\]]+/gi,' ').replace(/\|/g,'\n').replace(/\*\*/g,'').replace(/&nbsp;|&#x20;|&#160;/gi,' ');
+}
+function parseBookingEmailGain(lines,platform,status){
+  if(!platform||status!=='confirmed')return null;
+  const values=[];
+  // Only explicit host earnings, never price, deposit, or passenger payment.
+  const label=/^(?:revenus(?: (?:prevus|estimes|hote))?|gains (?:prevus|estimes|hote)|vos gains|your (?:estimated )?earnings|earnings)\s*[:\-]?\s*(.*)$/i;
+  const sentence=/(?:vous gagnerez|vous recevrez|you(?:'ll| will) earn)\s+(.+)$/i;
+  const money=/^(?:€\s*|EUR\s*)?((?:\d{1,3}(?:[ \u00a0\u202f]\d{3})+|\d+)(?:[,.]\d{1,2})?)\s*(?:€|EUR)?\s*\.?$/i;
+  const add=raw=>{const x=String(raw||'').trim();if(!/(?:€|\bEUR\b)/i.test(x))return;const m=x.match(money);if(!m)return;try{const c=bookingGainInput(m[1]);if(c!==null)values.push(c);}catch{}};
+  for(let i=0;i<lines.length;i++){
+    const l=mailFold(lines[i]).trim(),a=l.match(label),b=l.match(sentence);
+    if(a)add(a[1]||lines[i+1]);
+    if(b)add(b[1]);
+  }
+  return values.length&&new Set(values).size===1?values[0]:null;
 }
 function parseBookingEmail(raw,vehicles,subject=''){
   const original=String(subject||'').slice(0,500)+'\n'+String(raw||'').slice(0,60000),text=mailVisibleText(original),lines=text.split(/\r?\n/).map(x=>x.trim()).filter(x=>x&&!/^[\s-]+$/.test(x)),folded=mailFold(text),allFolded=mailFold(original);
@@ -3564,7 +3644,9 @@ function parseBookingEmail(raw,vehicles,subject=''){
   if(!platform)warnings.push('Plateforme à confirmer');if(!status)warnings.push('Statut à confirmer');if(!vehicleId)warnings.push('Véhicule à sélectionner');if(!start)warnings.push('Début à compléter');if(!end)warnings.push('Fin à compléter');if(!reference)warnings.push('Référence non reconnue (recommandée pour éviter les doublons)');
   if(platform==='getaround'&&(!start||!end)&&noYearDates.length)warnings.push('Le corps Getaround ne donne pas l’année. Ajoute l’objet du message ou complète les dates manuellement.');
   if(start&&end&&start>=end)warnings.push('Les horaires semblent inversés : vérifier les deux dates');
-  return {platform,status,vehicleId,vehicleHint,start,end,reference,warnings};
+  const gainCents=parseBookingEmailGain(lines,platform,status);
+  if(status==='confirmed'&&gainCents===null)warnings.push('Gain annoncé absent ou ambigu — à compléter');
+  return {platform,status,vehicleId,vehicleHint,start,end,reference,warnings,gainCents};
 }
 function mailFindExisting(parsed,rows){if(!parsed.platform||!parsed.reference)return null;const matches=rows.filter(r=>r.platform===parsed.platform&&r.reference&&r.reference.toLowerCase()===parsed.reference.toLowerCase());return matches.length===1?matches[0]:null;}
 
@@ -3577,7 +3659,7 @@ function bookingEmailAnalyze(){
   if(!text)return void(err.textContent='Colle le texte d’un message de réservation.');
   if(!isCurrentState(syncState)||!syncState.ready||syncState.conflict)return void(err.textContent='Synchronisation indisponible.');
   const parsed=parseBookingEmail(text,db.vehicles,document.getElementById('bookingEmailSubject').value);const existing=mailFindExisting(parsed,bookings());
-  const v=db.vehicles.find(v=>v.id===parsed.vehicleId);const known=[['Plateforme',parsed.platform?bookingSources[parsed.platform]:'À choisir'],['Véhicule',v?`${v.modele} (${v.immat})`:parsed.vehicleHint?`${parsed.vehicleHint} — à sélectionner`:'À sélectionner'],['Début',parsed.start?parsed.start.replace('T',' à '):'À compléter'],['Fin',parsed.end?parsed.end.replace('T',' à '):'À compléter'],['Référence',parsed.reference||'Non reconnue'],['Statut',parsed.status==='confirmed'?'Confirmée':parsed.status==='cancelled'?'Annulée':'À confirmer']];
+  const v=db.vehicles.find(v=>v.id===parsed.vehicleId);const known=[['Plateforme',parsed.platform?bookingSources[parsed.platform]:'À choisir'],['Véhicule',v?`${v.modele} (${v.immat})`:parsed.vehicleHint?`${parsed.vehicleHint} — à sélectionner`:'À sélectionner'],['Début',parsed.start?parsed.start.replace('T',' à '):'À compléter'],['Fin',parsed.end?parsed.end.replace('T',' à '):'À compléter'],['Référence',parsed.reference||'Non reconnue'],['Gain annoncé',bookingGainDisplay(parsed.gainCents)],['Statut',parsed.status==='confirmed'?'Confirmée':parsed.status==='cancelled'?'Annulée':'À confirmer']];
   preview.innerHTML=`<h4 style="margin-bottom:8px;">Informations proposées</h4><dl>${known.map(([k,val])=>`<div><dt>${escapeHTML(k)}</dt><dd>${escapeHTML(val)}</dd></div>`).join('')}</dl>${existing?'<p style="color:#166534;margin-top:8px;">Une réservation avec cette référence existe : elle sera ouverte pour vérification, pas dupliquée.</p>':''}${parsed.warnings.length?`<p style="margin-top:8px;color:#92400e;">${escapeHTML(parsed.warnings.join(' · '))}</p>`:''}`;preview.hidden=false;
   if(parsed.status==='cancelled'&&!existing){err.textContent='Annulation détectée mais aucune réservation correspondante. Vérifie la référence et ouvre le créneau existant manuellement ; aucune annulation ne sera créée automatiquement.';return;}
   mailDraft={state:syncState,parsed,existingId:existing?.id||null,original:existing?JSON.stringify(existing):null};btn.disabled=false;
@@ -3600,6 +3682,7 @@ function bookingOpenParsed(p,existing,state){
   value('bookingEnd',p.end||(existing?bookingLocal(existing.end):''));
   value('bookingReference',p.reference||existing?.reference||'');
   value('bookingStatus',p.status||'');
+  value('bookingGain',bookingGainField(p.gainCents??existing?.gainCents));
   document.getElementById('bookingEmailConfirmWrap').style.display='grid';
   document.getElementById('bookingEmailReviewConfirmed').checked=false;
   document.getElementById('bookingModalTitle').textContent=existing?'Vérifier une réservation existante':'Vérifier la réservation importée';
@@ -3619,7 +3702,7 @@ function bookingInboxParsed(row,vehicles){
     row.vehicle_model?vehicles.filter(v=>mailFold(v.modele).trim()===mailFold(row.vehicle_model).trim()):[];
   return {platform:row.platform,status:row.event_status,reference:row.external_reference,
     vehicleId:matches.length===1?matches[0].id:'',vehicleHint:row.vehicle_plate||row.vehicle_model||'',
-    start:bookingInboxLocal(row.start_local),end:bookingInboxLocal(row.end_local)};
+    start:bookingInboxLocal(row.start_local),end:bookingInboxLocal(row.end_local),gainCents:bookingGainValid(row.gain_cents)?row.gain_cents:null};
 }
 function bookingInboxStatus(text){const node=document.getElementById('bookingInboxStatus');if(node)node.textContent=text;}
 function bookingInboxReset(){
@@ -3641,7 +3724,7 @@ function bookingInboxRender(){
     const status=p.status==='cancelled'?'Annulation':'Confirmation';
     const details=existing?'Référence déjà au planning — vérifier':p.status==='cancelled'?'Aucune réservation correspondante. Vérifier dans Gmail.':!vehicle?'Véhicule à sélectionner':'À vérifier';
     const blocked=p.status==='cancelled'&&!existing;
-    return `<article class="booking-item"><div><span class="booking-label ${escapeHTML(p.platform)}">${escapeHTML(bookingSources[p.platform]||'Plateforme')}</span> <span class="badge ${p.status==='cancelled'?'badge-warn':'badge-ok'}">${status}</span><strong>${escapeHTML(label)}</strong><p>${escapeHTML(date(p.start))} – ${escapeHTML(date(p.end))}</p><p>Réf. ${escapeHTML(p.reference)} · ${escapeHTML(details)}</p></div><div style="display:flex;flex-direction:column;gap:6px;align-items:stretch;">${!inboxReviewed?`<button class="btn btn-primary" data-action="booking-inbox-review" data-inbox-id="${escapeHTML(row.id)}" ${blocked?'disabled':''}>Vérifier</button>`:''}<button class="btn btn-outline" data-action="booking-inbox-class" data-inbox-id="${escapeHTML(row.id)}">${inboxReviewed?'Rouvrir':'Classer'}</button></div></article>`;
+    return `<article class="booking-item"><div><span class="booking-label ${escapeHTML(p.platform)}">${escapeHTML(bookingSources[p.platform]||'Plateforme')}</span> <span class="badge ${p.status==='cancelled'?'badge-warn':'badge-ok'}">${status}</span><strong>${escapeHTML(label)}</strong><p>${escapeHTML(date(p.start))} – ${escapeHTML(date(p.end))}</p><p>Réf. ${escapeHTML(p.reference)} · ${escapeHTML(details)}</p>${p.status==='confirmed'?`<p><b>Gain annoncé : ${escapeHTML(bookingGainDisplay(p.gainCents))}</b></p>`:''}</div><div style="display:flex;flex-direction:column;gap:6px;align-items:stretch;">${!inboxReviewed?`<button class="btn btn-primary" data-action="booking-inbox-review" data-inbox-id="${escapeHTML(row.id)}" ${blocked?'disabled':''}>Vérifier</button>`:''}<button class="btn btn-outline" data-action="booking-inbox-class" data-inbox-id="${escapeHTML(row.id)}">${inboxReviewed?'Rouvrir':'Classer'}</button></div></article>`;
   }).join('');
 }
 async function bookingInboxLoad(){
@@ -3651,7 +3734,7 @@ async function bookingInboxLoad(){
   const epoch=++inboxEpoch,reviewed=inboxReviewed;
   inboxLoading=true;inboxState=state;bookingInboxStatus('Actualisation…');
   try{
-    const {data,error}=await sb.from('booking_inbox').select('id,platform,external_reference,event_status,vehicle_plate,vehicle_model,start_local,end_local,received_at,reviewed').eq('owner_id',state.uid).eq('reviewed',reviewed).order('received_at',{ascending:false}).order('id',{ascending:false}).limit(100);
+    const {data,error}=await sb.from('booking_inbox').select('id,platform,external_reference,event_status,vehicle_plate,vehicle_model,start_local,end_local,gain_cents,received_at,reviewed').eq('owner_id',state.uid).eq('reviewed',reviewed).order('received_at',{ascending:false}).order('id',{ascending:false}).limit(100);
     if(epoch!==inboxEpoch||!isCurrentState(state))return;
     if(error||!Array.isArray(data))throw new Error('Inbox unavailable');
     inboxRows=data;bookingInboxRender();

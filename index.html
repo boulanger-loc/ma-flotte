@@ -410,6 +410,7 @@
     </div>
 
     <div id="dashAlerts" class="alert-banner"></div>
+    <div id="calendarDashboardAlert" class="booking-alert" hidden></div>
     <div class="kpi-grid" id="dashKpis"></div>
 
     <div id="dashMainContent">
@@ -449,6 +450,12 @@
     <div class="header-bar"><div><h2>Planning des réservations</h2><p style="font-size:.92rem;color:var(--muted);margin-top:5px;">Réservations manuelles et import d’e-mails · Heure de Paris</p></div><div class="booking-controls"><button class="btn btn-outline" data-action="booking-email-open">Importer un e-mail</button><button class="btn btn-primary" data-action="booking-new">+ Nouvelle réservation</button></div></div>
     <div class="booking-stats" id="bookingStats"></div>
     <div class="booking-alert" id="bookingAlerts" role="status" hidden></div>
+    <div class="card" id="calendarAssistCard">
+      <div class="booking-toolbar"><h3 style="margin:0;">Blocages et disponibilités à vérifier</h3><div class="booking-controls"><button class="btn btn-outline" data-action="calendar-assist-toggle" id="calendarAssistToggle">Voir vérifiés</button></div></div>
+      <p style="color:var(--muted);font-size:.87rem;margin:10px 0;">Synchronisation assistée, toutes périodes à venir. Ouvrez la plateforme cible puis confirmez uniquement après contrôle réel. Les confirmations sont déclaratives, pas vérifiées par la plateforme.</p>
+      <p role="status" id="calendarAssistStatus" style="font-size:.9rem;font-weight:600;margin:8px 0;"></p>
+      <div id="calendarAssistRows" class="booking-list"></div>
+    </div>
     <div class="card">
       <div class="booking-toolbar">
         <div class="booking-controls"><button class="btn btn-outline" data-action="booking-prev" aria-label="Semaine précédente">Préc.</button><span id="bookingWeek" class="booking-week"></span><button class="btn btn-outline" data-action="booking-next" aria-label="Semaine suivante">Suiv.</button><button class="btn btn-outline" data-action="booking-today">Aujourd’hui</button></div>
@@ -2220,6 +2227,7 @@ function renderAlerts() {
 
 function renderDashboard() {
   const year = db.year;
+  calendarDashboardRender();
   const hasVehicles = db.vehicles.length > 0;
   const entIndex = buildEntretiensIndex();
 
@@ -3438,8 +3446,78 @@ function bookingGainIndex(rows,vehicles,year){
   }
   return {map,totals,missing,duplicates,known};
 }
+// Cross-platform availability is NOT synchronized automatically. Acknowledgements
+// refer to the exact vehicle, target, time window and current reservation state.
+function calendarTarget(source){return source==='turo'?'getaround':source==='getaround'?'turo':'';}
+function calendarWindow(r){
+  const target=calendarTarget(r.platform);return target?{target,vehicleId:r.vehicleId,vehicleLabel:r.vehicleLabel,start:r.start,end:r.end}:null;
+}
+function calendarWindowKey(w){return w?JSON.stringify([w.target,w.vehicleId,w.start,w.end]):'';}
+function calendarSignature(r){return JSON.stringify([calendarWindowKey(calendarWindow(r)),r.status,r.reference]);}
+function calendarValidStamp(v){return typeof v==='string'&&Number.isFinite(Date.parse(v))&&new Date(v).toISOString()===v;}
+function calendarValidWindow(w){
+  return !!w&&['turo','getaround'].includes(w.target)&&typeof w.vehicleId==='string'&&w.vehicleId.length>0&&w.vehicleId.length<=200&&typeof w.vehicleLabel==='string'&&w.vehicleLabel.length<=300&&calendarValidStamp(w.start)&&calendarValidStamp(w.end)&&w.start<w.end&&(w.reviewedAt==null||calendarValidStamp(w.reviewedAt));
+}
+function calendarFieldsValid(r){
+  return (r.calendarReview==null||(typeof r.calendarReview.key==='string'&&r.calendarReview.key.length<=2000&&calendarValidStamp(r.calendarReview.at)))&&
+    (r.calendarHistory===undefined||(Array.isArray(r.calendarHistory)&&r.calendarHistory.every(calendarValidWindow)&&new Set(r.calendarHistory.map(calendarWindowKey)).size===r.calendarHistory.length));
+}
+function calendarCarry(old,r){
+  if(!old)return r;
+  const previous=calendarWindow(old),current=calendarWindow(r),prevKey=calendarWindowKey(previous),currKey=calendarWindowKey(current);
+  const hist=(old.calendarHistory||[]).map(w=>({...w}));
+  if(previous&&prevKey!==currKey){
+    // Even an unverified former window might have been blocked via Ginette.
+    const i=hist.findIndex(w=>calendarWindowKey(w)===prevKey);
+    const snapshot={...previous,reviewedAt:null};
+    if(i===-1)hist.push(snapshot);else hist[i]=snapshot;
+  }
+  if(hist.length)r.calendarHistory=hist;
+  if(calendarSignature(old)===calendarSignature(r)&&old.calendarReview)r.calendarReview={...old.calendarReview};
+  return r;
+}
+function calendarTasks(rows,now=Date.now()){
+  const out=[];
+  for(const r of rows){
+    const w=calendarWindow(r),key=calendarWindowKey(w),sig=calendarSignature(r);
+    if(w&&Date.parse(w.end)>now){
+      const conflict=r.status==='confirmed'&&rows.some(x=>x.platform===w.target&&bookingOverlap(r,x));
+      const reviewed=!conflict&&r.calendarReview?.key===sig?r.calendarReview.at:null;
+      const kind=r.status==='cancelled'?'cancel':'block';
+      out.push({...w,bookingId:r.id,reference:r.reference,source:r.platform,kind,reviewedAt:reviewed,conflict,
+        actionKey:JSON.stringify([r.id,kind,sig])});
+    }
+    for(const h of r.calendarHistory||[]){
+      const hkey=calendarWindowKey(h);
+      if(hkey===key||Date.parse(h.end)<=now)continue;
+      out.push({...h,bookingId:r.id,reference:r.reference,kind:'old',source:'',conflict:false,
+        actionKey:JSON.stringify([r.id,'old',hkey])});
+    }
+  }
+  return out.sort((a,b)=>a.start.localeCompare(b.start)||a.actionKey.localeCompare(b.actionKey));
+}
+function calendarInvalidateConflicts(rows){
+  return rows.map(r=>{if(r.calendarReview&&r.status==='confirmed'&&rows.some(x=>x.platform===calendarTarget(r.platform)&&bookingOverlap(r,x))){const copy={...r};delete copy.calendarReview;return copy;}return r;});
+}
+function calendarApply(rows,key,undo,now=Date.now()){
+  const task=calendarTasks(rows,now).find(t=>t.actionKey===key);
+  if(!task||(!undo&&(task.conflict||task.reviewedAt))||(undo&&!task.reviewedAt))return null;
+  const at=new Date(now).toISOString(),r=rows.find(x=>x.id===task.bookingId);if(!r)return null;
+  let next={...r,calendarHistory:(r.calendarHistory||[]).map(w=>({...w}))};
+  const match=calendarWindowKey(task);
+  if(task.kind==='old'){
+    const item=next.calendarHistory.find(w=>calendarWindowKey(w)===match);if(!item)return null;
+    item.reviewedAt=undo?null:at;
+  }else{
+    if(undo)delete next.calendarReview;
+    else next.calendarReview={key:calendarSignature(r),at};
+    // A previous record of the same window is covered by the current review.
+    for(const w of next.calendarHistory)if(calendarWindowKey(w)===match)w.reviewedAt=undo?null:at;
+  }
+  return rows.map(x=>x.id===r.id?next:x);
+}
 function bookingValid(r){
-  return !!r&&typeof r==='object'&&typeof r.id==='string'&&r.id.length>0&&r.id.length<=100&&typeof r.vehicleId==='string'&&r.vehicleId.length>0&&r.vehicleId.length<=200&&typeof r.vehicleLabel==='string'&&r.vehicleLabel.length<=300&&Object.hasOwn(bookingSources,r.platform)&&['confirmed','cancelled'].includes(r.status)&&typeof r.start==='string'&&typeof r.end==='string'&&/^20\d\d-\d\d-\d\dT\d\d:\d\d:00\.000Z$/.test(r.start)&&/^20\d\d-\d\d-\d\dT\d\d:\d\d:00\.000Z$/.test(r.end)&&Number.isFinite(Date.parse(r.start))&&Number.isFinite(Date.parse(r.end))&&new Date(r.start).toISOString()===r.start&&new Date(r.end).toISOString()===r.end&&r.start<r.end&&typeof r.reference==='string'&&r.reference.length<=120&&(r.gainCents==null||(r.platform!=='manual'&&bookingGainValid(r.gainCents)));
+  return !!r&&typeof r==='object'&&typeof r.id==='string'&&r.id.length>0&&r.id.length<=100&&typeof r.vehicleId==='string'&&r.vehicleId.length>0&&r.vehicleId.length<=200&&typeof r.vehicleLabel==='string'&&r.vehicleLabel.length<=300&&Object.hasOwn(bookingSources,r.platform)&&['confirmed','cancelled'].includes(r.status)&&typeof r.start==='string'&&typeof r.end==='string'&&/^20\d\d-\d\d-\d\dT\d\d:\d\d:00\.000Z$/.test(r.start)&&/^20\d\d-\d\d-\d\dT\d\d:\d\d:00\.000Z$/.test(r.end)&&Number.isFinite(Date.parse(r.start))&&Number.isFinite(Date.parse(r.end))&&new Date(r.start).toISOString()===r.start&&new Date(r.end).toISOString()===r.end&&r.start<r.end&&typeof r.reference==='string'&&r.reference.length<=120&&(r.gainCents==null||(r.platform!=='manual'&&bookingGainValid(r.gainCents)))&&calendarFieldsValid(r);
 }
 function bookingValidArray(rs){return Array.isArray(rs)&&rs.every(bookingValid)&&new Set(rs.map(r=>r.id)).size===rs.length;}
 function bookingOverlap(a,b){return a.id!==b.id&&a.vehicleId===b.vehicleId&&a.status==='confirmed'&&b.status==='confirmed'&&a.start<b.end&&b.start<a.end;}
@@ -3501,11 +3579,13 @@ function bookingSave(e){
   if(duplicate)return bookingSetError('Cette référence de réservation existe déjà sur cette plateforme. Modifiez le créneau existant.');
   const conflicts=bookings().filter(x=>bookingOverlap(r,x));
   if(conflicts.length&&!document.getElementById('bookingAcknowledge').checked){document.getElementById('bookingConfirmConflict').style.display='block';return bookingSetError(`Conflit avec ${conflicts.length} créneau(x) : ${conflicts.map(x=>bookingSources[x.platform]+' du '+bookingHuman.format(new Date(x.start))).join(', ')}. Vérifiez les disponibilités des plateformes.`);}
+  r=calendarCarry(existing,r);
   if(ctx.emailReview || existing?.source==='email')r.source='email';
-  db.reservations=[...bookings().filter(x=>x.id!==r.id),r]; saveDB();markAllDirty();bookingWeekStart=bookingMonday(bookingLocal(r.start).slice(0,10));bookingClose();renderBookingPlanning();showToast('Créneau enregistré localement — synchronisation en cours');
+  db.reservations=calendarInvalidateConflicts([...bookings().filter(x=>x.id!==r.id),r]); saveDB();markAllDirty();bookingWeekStart=bookingMonday(bookingLocal(r.start).slice(0,10));bookingClose();renderBookingPlanning();showToast('Créneau enregistré localement — synchronisation en cours');
 }
 function bookingRange(start,end,r){return r.start<end&&r.end>start;}
 function renderBookingPlanning(){
+  calendarAssistRender();
   const cal=document.getElementById('bookingCalendar');if(!cal)return;
   const sel=document.getElementById('bookingVehicleFilter');
   const vs=db.vehicles.map(v=>({id:v.id,label:`${v.modele} (${v.immat||'sans plaque'})`}));
@@ -3527,11 +3607,55 @@ function renderBookingPlanning(){
   document.getElementById('bookingList').innerHTML=visible.length?visible.map(r=>`<article class="booking-item ${ids.has(r.id)?'conflict':''} ${r.status==='cancelled'?'cancelled':''}"><div><span class="booking-label ${r.platform}">${escapeHTML(bookingSources[r.platform])}</span> <span class="badge ${ids.has(r.id)?'badge-danger':r.status==='cancelled'?'badge-warn':'badge-ok'}">${ids.has(r.id)?'Conflit':escapeHTML(bookingStatusText(r))}</span><strong>${escapeHTML(bookingVehicleLabel(r.vehicleId,r.vehicleLabel))}</strong><p>${escapeHTML(bookingHuman.format(new Date(r.start)))} – ${escapeHTML(bookingHuman.format(new Date(r.end)))}</p>${r.reference?`<p>Réf. ${escapeHTML(r.reference)}</p>`:''}${r.platform!=='manual'&&r.status==='confirmed'?`<p>Gain annoncé : ${escapeHTML(bookingGainDisplay(r.gainCents))}</p>`:''}</div><button class="btn btn-outline" data-action="booking-edit" data-booking-id="${escapeHTML(r.id)}">Modifier</button></article>`).join(''):'<p style="color:var(--muted);">Aucun créneau sur cette semaine.</p>';
 }
 function bookingNavigate(delta){bookingWeekStart=delta===0?bookingMonday(bookingToday()):bookingDatePlus(bookingWeekStart,delta*7);renderBookingPlanning();}
-function bookingReset(){bookingClose();bookingEmailClose();bookingInboxReset();bookingFilter='all';bookingWeekStart=bookingMonday(bookingToday());}
+function bookingReset(){bookingClose();bookingEmailClose();bookingInboxReset();calendarAssistReset();bookingFilter='all';bookingWeekStart=bookingMonday(bookingToday());}
 document.getElementById('bookingForm').addEventListener('submit',bookingSave);
 document.getElementById('bookingForm').addEventListener('change',e=>{if(!['bookingAcknowledge','bookingEmailReviewConfirmed'].includes(e.target.id)){document.getElementById('bookingEmailReviewConfirmed').checked=false;document.getElementById('bookingAcknowledge').checked=false;document.getElementById('bookingConfirmConflict').style.display='none';bookingSetError('');}});
 
 // ============================================================================
+// ============================================================================
+// ASSISTANCE AUX DISPONIBILITÉS. Never alters a third-party calendar.
+const calendarPlatformLinks={turo:{site:'https://turo.com/fr/fr',help:'https://help.turo.com/fr/definir-les-disponibilites-de-votre-vehicule-BkpBSVxVq'},getaround:{site:'https://fr.getaround.com/',help:'https://fr.getaround.com/help/articles/859f499a4604'}};
+let calendarShowReviewed=false;
+function calendarAssistReset(){
+  calendarShowReviewed=false;document.getElementById('calendarAssistRows')?.replaceChildren();
+  const a=document.getElementById('calendarAssistStatus');if(a)a.textContent='';
+  const b=document.getElementById('calendarDashboardAlert');if(b){b.hidden=true;b.replaceChildren();}
+}
+function calendarDashboardRender(){
+  const el=document.getElementById('calendarDashboardAlert');if(!el)return;
+  const pending=calendarTasks(bookings()).filter(t=>!t.reviewedAt);
+  el.hidden=!pending.length;
+  el.innerHTML=pending.length?`<strong>${pending.length} disponibilité(s) à vérifier sur Turo / Getaround.</strong> <button class="btn btn-outline" data-tab="planning">Voir les actions</button>`:'';
+}
+function calendarAssistRender(){
+  const el=document.getElementById('calendarAssistRows'),status=document.getElementById('calendarAssistStatus'),btn=document.getElementById('calendarAssistToggle');if(!el||!status||!btn)return;
+  const tasks=calendarTasks(bookings()),pending=tasks.filter(t=>!t.reviewedAt),done=tasks.filter(t=>t.reviewedAt);
+  btn.textContent=calendarShowReviewed?'Voir à vérifier':'Voir vérifiés';
+  status.textContent=pending.length+' à vérifier · '+done.length+' vérifié(s) manuellement';
+  const display=calendarShowReviewed?done:pending;
+  const format=x=>bookingHuman.format(new Date(x));
+  el.innerHTML=display.length?display.map(t=>{
+    const title=t.kind==='block'?'Bloquer / contrôler sur '+bookingSources[t.target]:t.kind==='cancel'?'Après annulation : contrôler '+bookingSources[t.target]:'Ancien créneau : contrôler '+bookingSources[t.target];
+    const explain=t.kind==='block'?'Vérifiez que le véhicule est indisponible sur toute la période (y compris si Ginette l’a déjà bloqué).':'Vérifiez si un ancien blocage est encore nécessaire. Ne libérez aucun créneau encore réservé ou indisponible.';
+    const conflict=t.conflict?'<p style="color:#991b1b;font-weight:600;">Conflit de réservations : résolvez-le dans le planning avant de confirmer.</p>':'';
+    const name=bookingVehicleLabel(t.vehicleId,t.vehicleLabel);
+    const key=escapeHTML(t.actionKey);
+    return `<article class="booking-item ${t.conflict?'conflict':''}"><div><span class="booking-label ${t.target}">${escapeHTML(bookingSources[t.target])}</span> <span class="badge ${t.reviewedAt?'badge-ok':t.conflict?'badge-danger':'badge-warn'}">${t.reviewedAt?'Vérifié par vous':t.conflict?'Conflit':'À vérifier'}</span><strong>${escapeHTML(title)}</strong><p>${escapeHTML(name)}</p><p>${escapeHTML(format(t.start))} – ${escapeHTML(format(t.end))} (Paris)</p>${t.reference?`<p>Réf. ${escapeHTML(t.reference)}</p>`:''}<p>${escapeHTML(explain)}</p>${conflict}${t.reviewedAt?`<p>Contrôle déclaré le ${escapeHTML(format(t.reviewedAt))}</p>`:''}</div><div style="display:flex;flex-direction:column;gap:8px;"><a href="${calendarPlatformLinks[t.target].site}" class="btn btn-outline" target="_blank" rel="noopener noreferrer">Ouvrir ${escapeHTML(bookingSources[t.target])}</a><a href="${calendarPlatformLinks[t.target].help}" target="_blank" rel="noopener noreferrer" style="font-size:.86rem;text-align:center;">Guide officiel</a><button type="button" class="btn ${t.reviewedAt?'btn-outline':'btn-primary'}" data-action="calendar-assist-${t.reviewedAt?'undo':'confirm'}" data-task-key="${key}" ${!t.reviewedAt&&t.conflict?'disabled':''}>${t.reviewedAt?'À revérifier':t.kind==='block'?'Blocage vérifié':'Contrôle effectué'}</button></div></article>`;
+  }).join(''):'<p style="color:var(--muted);">'+(calendarShowReviewed?'Aucun contrôle déclaré.':'Aucune action en attente sur les réservations saisies. Cela ne garantit pas les disponibilités réelles.')+'</p>';
+}
+function calendarAssistConfirm(key,undo){
+  const state=syncState;
+  if(!isCurrentState(state)||!state.ready||state.conflict)return alert('Synchronisez la flotte avant de confirmer un contrôle.');
+  const task=calendarTasks(bookings()).find(t=>t.actionKey===key);if(!task)return alert('Le créneau a changé. Vérifiez la liste actualisée.');
+  const platform=bookingSources[task.target];
+  const prompt=undo?'Remettre cette action à vérifier ?':task.kind==='block'?`Confirmez-vous avoir vérifié dans ${platform} que ce véhicule précis est bloqué pendant tout le créneau ?\nCette action enregistre seulement votre déclaration.`:`Confirmez-vous avoir vérifié l’ancien créneau dans ${platform}, sans rouvrir de période encore réservée ou indisponible ?\nCette action ne modifie aucun calendrier externe.`;
+  if(!confirm(prompt))return;
+  if(!isCurrentState(state)||state.conflict)return;
+  const next=calendarApply(bookings(),key,undo);
+  if(!next)return alert('Impossible de confirmer : actualisez le planning et résolvez les conflits éventuels.');
+  db.reservations=next;saveDB();markAllDirty();calendarAssistRender();calendarDashboardRender();
+  showToast('Contrôle enregistré localement — synchronisation en cours');
+}
 // ============================================================================
 // IMPORT E-MAIL — extraction prudente en texte brut, jamais de réservation sans validation
 // ============================================================================
@@ -3787,6 +3911,9 @@ document.addEventListener("click", (e) => {
   const act = actionEl.dataset.action;
 
   switch (act) {
+    case "calendar-assist-toggle": calendarShowReviewed=!calendarShowReviewed; calendarAssistRender(); break;
+    case "calendar-assist-confirm": calendarAssistConfirm(actionEl.dataset.taskKey,false); break;
+    case "calendar-assist-undo": calendarAssistConfirm(actionEl.dataset.taskKey,true); break;
     case "booking-inbox-refresh": void bookingInboxLoad(); break;
     case "booking-inbox-toggle": bookingInboxToggle(); break;
     case "booking-inbox-review": bookingInboxReview(actionEl.dataset.inboxId); break;

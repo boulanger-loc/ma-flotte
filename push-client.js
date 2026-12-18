@@ -1,7 +1,7 @@
 /* Flotte Gérance TEST — opt-in per browser, no notification data in browser storage. */
 let pushCtx=null,pushBusy=false,pushEpoch=0;
 const pushEl=id=>document.getElementById(id);
-function pushReset(){pushEpoch++;pushCtx=null;pushBusy=false;const p=pushEl('pushPanel');if(p)p.hidden=true;pushEl('pushDeviceList')?.replaceChildren();}
+function pushReset(){pushEpoch++;pushCtx=null;pushBusy=false;const local=pushEl('pushLocalStatus');if(local)local.textContent='';const p=pushEl('pushPanel');if(p)p.hidden=true;pushEl('pushDeviceList')?.replaceChildren();}
 function pushValid(c){return !!c&&pushCtx===c&&isCurrentState(c.state)&&c.state.ready;}
 function pushMsg(t){const el=pushEl('pushMessage');if(el)el.textContent=t;}
 async function pushCall(c,payload){
@@ -25,9 +25,44 @@ function pushStatus(c){
   if(device.last_test_at)return 'Si vous avez reçu le test, confirmez sa réception pour activer les alertes automatiques.';
   return 'Envoyez un test puis confirmez uniquement après réception.';
 }
+// Local diagnostic: displays a notification on this browser only, without Supabase or FCM.
+function pushLocalInfo(c){
+  const permission={granted:'Autorisée',denied:'Bloquée',default:'Non demandée',unsupported:'Non compatible'}[pushPermission(c)]||'Inconnue';
+  const standalone=window.matchMedia?.('(display-mode: standalone)').matches||navigator.standalone===true;
+  return 'Autorisation du site : '+permission+' · '+(standalone?'Application installée':'Navigateur');
+}
+function pushLocalMessage(c,message){if(pushValid(c)&&pushEl('pushLocalStatus'))pushEl('pushLocalStatus').textContent=message;}
+function pushShowLocal(reg){
+  return reg.showNotification('Flotte Gérance TEST — test local',{body:'Notification créée directement sur cet appareil, sans serveur.',icon:'/push-icon-192.png',badge:'/push-icon-192.png',tag:'flotte-local-diagnostic',renotify:true});
+}
+async function pushLocalTest(){
+  const c=pushCtx;
+  if(!pushValid(c)||c.localBusy)return;
+  c.localBusy=true;pushRender(c);
+  try{
+    if(!c.supported)throw Error('Ce navigateur ne prend pas en charge les notifications. Ouvrez Chrome sur Android.');
+    let permission=Notification.permission;
+    if(permission==='default')permission=await Notification.requestPermission();
+    if(permission!=='granted')throw Error('Autorisation refusée. Vérifiez les paramètres de notifications du site et du téléphone.');
+    pushLocalMessage(c,'Création de la notification locale…');
+    if(!c.reg?.active){
+      const reg=await navigator.serviceWorker.register('/push-sw.js',{scope:'/'});
+      if(reg.scope!==location.origin+'/')throw Error('Service worker incorrect.');
+      c.reg=await Promise.race([navigator.serviceWorker.ready,new Promise((_,reject)=>setTimeout(()=>reject(Error('Service worker non prêt.')),8000))]);
+    }
+    if(!pushValid(c))return;
+    if(typeof c.reg.showNotification!=='function')throw Error('Affichage local non compatible.');
+    await pushShowLocal(c.reg);
+    pushLocalMessage(c,'Test local accepté par le navigateur. Regardez dans le volet de notifications du téléphone. S’il est absent, vérifiez les autorisations Android pour Chrome et Flotte TEST.');
+  }catch(e){pushLocalMessage(c,'Test local impossible : '+(e.message||'erreur du navigateur'));}
+  finally{c.localBusy=false;if(pushValid(c))pushRender(c);}
+}
 function pushRender(c){
   if(!pushValid(c))return;
   const p=pushEl('pushPanel');p.hidden=false;
+  const localButton=pushEl('pushLocalTest'),localInfo=pushEl('pushLocalInfo');
+  if(localButton)localButton.disabled=!!c.localBusy;
+  if(localInfo)localInfo.textContent=pushLocalInfo(c);
   const list=pushEl('pushDeviceList'),current=c.currentId,devices=c.devices||[],thisDevice=devices.find(d=>d.id===current);
   pushEl('pushEnable').disabled=pushBusy||!c.reg||!c.publicKey||!c.supported||!!thisDevice||pushPermission(c)==='denied';
   pushEl('pushTest').disabled=pushBusy||!thisDevice||thisDevice.last_status==='expired'||pushPermission(c)==='denied';
@@ -101,6 +136,6 @@ async function pushAction(action,id){
   }catch(e){if(pushValid(c))pushMsg(e.message||'Action impossible.');}
   finally{if(pushValid(c)){pushBusy=false;pushRender(c);}}
 }
-document.addEventListener('click',e=>{const b=e.target.closest('[data-action^="push-"]');if(!b)return;if(b.dataset.action==='push-refresh')void pushPanelRefresh(true);else void pushAction(b.dataset.action,b.dataset.pushId);});
+document.addEventListener('click',e=>{const b=e.target.closest('[data-action^="push-"]');if(!b)return;if(b.dataset.action==='push-local-test')void pushLocalTest();else if(b.dataset.action==='push-refresh')void pushPanelRefresh(true);else void pushAction(b.dataset.action,b.dataset.pushId);});
 setInterval(()=>{if(activeTabId==='dashboard'&&!document.hidden)void pushPanelRefresh();},30000);
 void pushPanelRefresh();

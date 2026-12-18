@@ -217,6 +217,10 @@
   .history-bar::after{content:"";position:absolute;left:50%;height:100%;border-left:1px solid #81909b}
   .history-bar i{position:absolute;height:100%;border-radius:2px;display:block}
   .profit-km-note{font-size:.84rem;color:var(--muted);margin:6px 0}
+  .acq-history{border:1px solid var(--border);border-radius:8px;padding:12px;margin:12px 0;background:#f8fafc}
+  .acq-history-controls{display:flex;flex-wrap:wrap;gap:12px;align-items:end;margin:8px 0}
+  .acq-history-controls label{display:flex;flex-direction:column;gap:4px;font-size:.875rem;font-weight:600;min-width:0;flex:1 1 180px}
+  .acq-history-controls select{width:100%;min-width:0;padding:8px;border:1px solid var(--border);border-radius:6px;background:#fff;font:inherit}
   .acq-form{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:12px;margin:12px 0}
   .acq-form fieldset{border:1px solid var(--border);min-width:0;border-radius:8px;padding:12px}
   .acq-form legend{font-weight:700;color:var(--primary);padding:0 6px;font-size:.95rem}
@@ -688,7 +692,14 @@
     </div>
     <div class="card" id="acquisitionPanel">
       <div class="pro-header"><div><h3>Simulateur d’acquisition</h3><span class="pro-note">Hypothèses modifiables · aucun enregistrement dans la flotte</span></div><button type="button" class="btn btn-outline" id="acqReset">Réinitialiser l’exemple</button></div>
-      <p class="pro-note">Estimez les flux d’une voiture achetée comptant. Les valeurs préremplies sont fictives ; ce n’est ni une prévision garantie ni un conseil d’achat.</p>
+      <p class="pro-note">Estimez les flux d’une voiture achetée comptant. Les valeurs initiales sont fictives. Vous pouvez charger les hypothèses d’exploitation d’un véhicule existant, puis les ajuster.</p>
+      <div class="acq-history">
+        <h4>Partir des résultats d’un véhicule</h4>
+        <div class="acq-history-controls"><label>Véhicule de référence <select id="acqHistoryVehicle"><option value="">Choisir un véhicule</option></select></label><label>Période <select id="acqHistoryPeriod"><option value="3">3 derniers mois clos</option><option value="6" selected>6 derniers mois clos</option><option value="12">12 derniers mois clos</option></select></label><button type="button" class="btn btn-primary" id="acqHistoryApply" disabled>Charger les hypothèses</button></div>
+        <p id="acqHistorySummary" class="pro-note" role="status">Choisissez un véhicule pour consulter son historique.</p>
+        <p id="acqHistoryApplied" class="pro-note" role="status"></p>
+        <p class="pro-note">CA et jours loués enregistrés dans Détails mensuels, sans gains réservés (imports affectés au mois de départ). Les mois sans ligne ou incohérents sont exclus ; des données partielles peuvent biaiser la moyenne. Assurance et abonnements aux tarifs actuellement configurés ; entretien et nettoyage selon les dépenses enregistrées. Vérifiez les provisions et autres charges. Les paramètres d’achat et de revente restent manuels.</p>
+      </div>
       <form id="acqForm" class="acq-form" autocomplete="off">
         <fieldset><legend>Acquisition et revente</legend><div class="acq-inputs">
           <label>Prix d’achat (€)<input name="purchase" type="number" min="0" max="1000000" step="0.01" value="6000" required></label>
@@ -699,7 +710,7 @@
         <fieldset><legend>Activité moyenne mensuelle</legend><div class="acq-inputs">
           <label>Gain hôte net de frais plateforme / jour (€)<input name="daily" type="number" min="0" max="10000" step="0.01" value="25" required></label>
           <label>Jours disponibles / mois<input name="available" type="number" min="0" max="31" step="0.1" value="30" required></label>
-          <label>Taux d’occupation (%)<input name="occupancy" type="number" min="0" max="100" step="1" value="60" required></label>
+          <label>Taux d’occupation (%)<input name="occupancy" type="number" min="0" max="100" step="0.1" value="60" required></label>
           <label>Charges variables / jour loué (€)<input name="variable" type="number" min="0" max="10000" step="0.01" value="3" required></label>
         </div></fieldset>
         <fieldset><legend>Charges et provisions / mois</legend><div class="acq-inputs">
@@ -3355,6 +3366,36 @@ function acqCalculate(input){
   const breakOccupancy=breakDays!==null&&input.available>0?breakDays/input.available*100:null;
   return {investment,fixed,contribution,base,low,high,breakDays,breakOccupancy,horizon:input.horizon};
 }
+// Closed calendar months only; omit unknown data rather than silently using zero.
+function acqHistory(vehicle,monthly,today,months,line){
+  if(!vehicle||![3,6,12].includes(months)||!/^20\d{2}-(0[1-9]|1[0-2])-\d{2}$/.test(today))return null;
+  const [year,month]=today.split('-').map(Number),period=[],included=[],missing=[],invalid=[],inactive=[];
+  const total={ca:0,rented:0,available:0,cleaning:0,maintenance:0};
+  const validNumber=x=>typeof x==='number'&&Number.isFinite(x);
+  for(let offset=months;offset>=1;offset--){
+    const d=new Date(Date.UTC(year,month-1-offset,1)),y=d.getUTCFullYear(),m=d.getUTCMonth(),ym=y+'-'+String(m+1).padStart(2,'0');
+    period.push(ym);
+    if(vehicle.dateService&&vehicle.dateService>ym+'-01'){inactive.push(ym);continue;}
+    const stored=monthly?.[ym+'_'+vehicle.id];
+    if(!stored){missing.push(ym);continue;}
+    const l=line(vehicle,y,m);
+    const dayData=stored.joursTuro!==undefined||stored.joursGA!==undefined?[stored.joursTuro??0,stored.joursGA??0]:[stored.joursLoues];
+    if(!l||!dayData.every(x=>x!==null&&x!==''&&Number.isFinite(Number(x)))||![stored.turo,stored.ga].every(x=>x!==undefined&&x!==null&&x!==''&&Number.isFinite(Number(x)))||
+      ![l.caTotal,l.joursLoues,l.joursDispo,l.nettoyage,l.entretien].every(validNumber)||
+      l.caTotal<0||l.joursLoues<0||l.joursDispo<0||l.joursDispo>31||l.joursLoues>l.joursDispo||l.nettoyage<0||l.entretien<0||(l.joursLoues===0&&l.caTotal!==0)||(l.joursLoues===0&&l.nettoyage!==0)){
+      invalid.push(ym);continue;
+    }
+    included.push(ym);total.ca+=l.caTotal;total.rented+=l.joursLoues;total.available+=l.joursDispo;total.cleaning+=l.nettoyage;total.maintenance+=l.entretien;
+  }
+  const fixed=vehicle.fraisFixes||{},round=(n,d=2)=>Number(n.toFixed(d));
+  const values=included.length&&total.rented>0&&total.available>0?{
+    daily:round(total.ca/total.rented),available:round(total.available/included.length,1),occupancy:round(total.rented/total.available*100,1),
+    variable:round(total.cleaning/total.rented),maintenance:round(total.maintenance/included.length),
+    insurance:round(Number(fixed.assurance)||0),subscription:round((Number(fixed.boitier)||0)+(Number(fixed.logiciel)||0))
+  }:null;
+  const usable=values&&Object.entries(values).every(([k,n])=>Number.isFinite(n)&&n>=acqLimits[k][0]&&n<=acqLimits[k][1]);
+  return {period,included,missing,invalid,inactive,total,values:usable?values:null};
+}
 function renderAcquisition(){
   const form=document.getElementById('acqForm'),out=document.getElementById('acqOutput'),error=document.getElementById('acqError');
   if(!form||!out)return;
@@ -3370,11 +3411,44 @@ function renderAcquisition(){
   const b=document.getElementById('acqBreakEven');
   b.textContent=r.fixed===0&&r.contribution>=0?'Pas de charges fixes à couvrir dans ce scénario.':r.contribution<=0?'Seuil d’équilibre non atteignable : le gain journalier ne couvre pas les charges variables.':input.available<=0?'Seuil d’équilibre non atteignable sans disponibilité.':r.breakOccupancy>100?'Seuil d’équilibre : '+number(r.breakDays)+' jours / mois, au-delà des disponibilités saisies.':'Seuil d’équilibre exploitation : environ '+number(r.breakDays)+' jours loués / mois ('+number(r.breakOccupancy)+' % d’occupation). Hors remboursement de la mise initiale.';
 }
-function resetAcquisition(){const form=document.getElementById('acqForm');if(form){form.reset();renderAcquisition();}}
+function renderAcqHistory(refreshVehicles=false){
+  const sel=document.getElementById('acqHistoryVehicle'),period=document.getElementById('acqHistoryPeriod'),summary=document.getElementById('acqHistorySummary'),button=document.getElementById('acqHistoryApply');
+  if(!sel||!period||!summary||!button)return null;
+  const vehicles=db?.vehicles||[];
+  if(refreshVehicles){const previous=sel.value;sel.replaceChildren(new Option('Choisir un véhicule',''));for(const v of vehicles)sel.append(new Option((v.modele||'Véhicule')+' · '+(v.immat||'Sans plaque'),v.id));sel.value=vehicles.some(v=>String(v.id)===previous)?previous:'';}
+  const vehicle=vehicles.find(v=>String(v.id)===sel.value);
+  const idx=vehicle?buildEntretiensIndex():null;
+  const h=vehicle?acqHistory(vehicle,db.mensuel,bookingToday(),Number(period.value),(v,y,m)=>getLigneMensuelle(v,y,m,idx)):null;
+  button.disabled=!h?.values;
+  if(!h){summary.textContent='Choisissez un véhicule pour consulter son historique.';return null;}
+  const parts=[h.period[0]+' à '+h.period.at(-1),h.included.length+' mois retenu(s) sur '+h.period.length,h.missing.length+' sans ligne',h.invalid.length+' incohérent(s)',h.inactive.length+' avant ou en début de mise en service'];
+  if(h.included.length)parts.push('CA enregistré : '+fmtEur(h.total.ca),'jours loués : '+h.total.rented+' sur '+h.total.available);
+  if(!h.values)parts.push('Historique insuffisant pour charger les hypothèses');
+  else if(h.included.length<3||h.missing.length||h.invalid.length)parts.push('Couverture limitée : estimation à contrôler');
+  summary.textContent=parts.join(' · ')+'.';
+  return h;
+}
+function applyAcqHistory(){
+  const h=renderAcqHistory();
+  if(!h?.values)return;
+  const form=document.getElementById('acqForm');
+  for(const [k,n] of Object.entries(h.values))form.elements.namedItem(k).value=String(n);
+  const sel=document.getElementById('acqHistoryVehicle');
+  document.getElementById('acqHistoryApplied').textContent='Hypothèses chargées : '+sel.selectedOptions[0].textContent+' · '+h.included.length+' mois ('+h.period[0]+' à '+h.period.at(-1)+'). Valeurs modifiables ; achat, revente et autres charges inchangés.';
+  renderAcquisition();
+}
+function resetAcquisition(){
+  const form=document.getElementById('acqForm');if(form){form.reset();renderAcquisition();}
+  const sel=document.getElementById('acqHistoryVehicle');if(sel){sel.replaceChildren(new Option('Choisir un véhicule',''));document.getElementById('acqHistoryPeriod').value='6';document.getElementById('acqHistorySummary').textContent='Choisissez un véhicule pour consulter son historique.';document.getElementById('acqHistoryApplied').textContent='';document.getElementById('acqHistoryApply').disabled=true;}
+}
 document.getElementById('acqForm').addEventListener('input',renderAcquisition);
 document.getElementById('acqForm').addEventListener('submit',e=>e.preventDefault());
-document.getElementById('acqReset').addEventListener('click',resetAcquisition);
+document.getElementById('acqReset').addEventListener('click',()=>{resetAcquisition();renderAcqHistory(true);});
+document.getElementById('acqHistoryVehicle').addEventListener('change',()=>renderAcqHistory());
+document.getElementById('acqHistoryPeriod').addEventListener('change',()=>renderAcqHistory());
+document.getElementById('acqHistoryApply').addEventListener('click',applyAcqHistory);
 function renderRentabilite() {
+  renderAcqHistory(true);
   renderAcquisition();
   renderProfitability();
   const year = db.year;

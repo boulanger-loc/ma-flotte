@@ -1,0 +1,15 @@
+const {readFileSync}=require('node:fs');const vm=require('node:vm');const assert=require('node:assert/strict');const {test}=require('node:test');
+const html=readFileSync(__dirname+'/../index.html','utf8'),ctx=vm.createContext({Intl});
+vm.runInContext(html.slice(html.indexOf('const bookingZone ='),html.indexOf('let bookingWeekStart=')),ctx);
+vm.runInContext(html.slice(html.indexOf('function mailFold('),html.indexOf('let mailDraft=null;')),ctx);
+const go=(code,vars={})=>{Object.assign(ctx,vars);return vm.runInContext(code,ctx)};
+const parse=(text)=>go('parseBookingEmail(text,[])',{text});
+test('Turo gain déclaré et doublon identique',()=>{assert.equal(parse("Turo\nVoyage réservé\nVous gagnerez 221,62 €.\nRevenus\n221,62 €").gainCents,22162);});
+test('Montant anglais décimal point et devise',()=>{assert.equal(parse("Turo booking confirmed\nYou'll earn €100.50.").gainCents,10050);});
+test('Getaround sans montant ou prix du locataire : absent',()=>{assert.equal(parse('Getaround\nLocation confirmée\nPrix payé : 90 €').gainCents,null);});
+test('Deux montants contradictoires, devise étrangère ou annulation : inconnu',()=>{for(const t of ['Turo\nVoyage réservé\nVous gagnerez 100 €.\nRevenus\n150 €','Turo\nVoyage réservé\nRevenus\n$100','Turo\nVoyage annulé\nRevenus\n100 €'])assert.equal(parse(t).gainCents,null);});
+test('Entrée française et zéro légitime; rejet des montants négatifs ou fractions de centime',()=>{assert.equal(go("bookingGainInput('1 234,56')"),123456);assert.equal(go("bookingGainInput('0')"),0);assert.equal(go("bookingGainInput('')"),null);for(const n of ['-2','0,001','2e3','1.234.56'])assert.throws(()=>go('bookingGainInput(n)',{n}));});
+const reservation=(start,end,cents,extra={})=>({id:'fake',platform:'turo',vehicleId:'car',reference:'9000001',status:'confirmed',start:go('bookingUTC(dt)',{dt:start}),end:go('bookingUTC(dt)',{dt:end}),gainCents:cents,...extra});
+test('Décembre-janvier, somme exacte et prorata',()=>{const r=reservation('2026-12-24T18:00','2027-01-02T18:00',22162);const a=go('gainForMonth(r,2026,11).cents',{r}),b=go('gainForMonth(r,2027,0).cents',{r});assert.equal(a+b,22162);assert.equal(a,Math.round(22162*174/216));assert.equal(b,22162-a);});
+test('Changement heure en mars, minuit et centimes conservés',()=>{const r=reservation('2026-03-28T00:00','2026-04-02T00:00',10001);const a=go('gainForMonth(r,2026,2).cents',{r}),b=go('gainForMonth(r,2026,3).cents',{r});assert.equal(a+b,10001);assert.equal(a,Math.round(10001*95/119));});
+test('Annulations, indisponibilités et références dupliquées exclues; inconnu marqué',()=>{const a=reservation('2026-12-20T09:00','2026-12-20T12:00',10000),rows=[a,{...a,id:'duplicate'},{...a,id:'cancel',reference:'2',status:'cancelled'},{...a,id:'manual',platform:'manual',reference:'3'},{...a,id:'unknown',reference:'4',gainCents:null}];const v=go('bookingGainIndex(rows,[{id:"car"}],2026)',{rows});assert.equal(v.totals[11].turo,0);assert.equal(v.missing,1);assert.equal(v.duplicates,2);});

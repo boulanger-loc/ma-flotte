@@ -190,6 +190,26 @@
   .section.active { display: block; }
 
   /* Rentabilité Fiches */
+  .profit-controls{display:flex;gap:12px;flex-wrap:wrap;align-items:end}
+  .profit-controls label{font-size:.875rem;display:grid;gap:4px;font-weight:600}
+  .profit-controls select{font:inherit;border:1px solid var(--border);background:#fff;padding:8px;border-radius:6px;max-width:100%}
+  .profit-kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(145px,1fr));gap:10px;margin:16px 0}
+  .profit-kpis .pro-kpi{min-width:0}
+  .profit-vehicles{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,340px),1fr));gap:12px}
+  .profit-vehicle{border:1px solid var(--border);border-radius:10px;padding:14px;min-width:0}
+  .profit-vehicle-head{display:flex;justify-content:space-between;align-items:start;gap:8px;flex-wrap:wrap;margin-bottom:12px}
+  .profit-vehicle-head h4{font-size:1.04rem;margin:0;color:var(--primary);overflow-wrap:anywhere}
+  .profit-vehicle-head strong{font-size:1.3rem;font-variant-numeric:tabular-nums}
+  .profit-vehicle-head small,.profit-split small{display:block;color:var(--muted);font-size:.85rem}
+  .profit-split{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin:10px 0}
+  .profit-split b{font-variant-numeric:tabular-nums}
+  .profit-bar{display:flex;height:8px;border-radius:6px;background:#e6edf2;overflow:hidden}
+  .profit-bar span{min-width:0}
+  .profit-vehicle dl{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:7px 8px;font-size:.88rem;margin:12px 0}
+  .profit-vehicle dt,.profit-vehicle dd{margin:0}.profit-vehicle dd{text-align:right;font-variant-numeric:tabular-nums;font-weight:600}
+  .profit-reserved{border-top:1px solid var(--border);padding-top:10px;margin-top:8px;color:#2457a5;font-size:.9rem}
+  @media(max-width:600px){.profit-controls{width:100%}.profit-controls label{flex:1;min-width:130px}.profit-vehicle{padding:10px}}
+
   .roi-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(335px, 1fr)); gap: 20px; }
   .roi-card { background: #fff; border: 1px solid var(--border); border-radius: 10px; overflow: hidden; }
   .roi-header { background: #4472c4; color: #fff; padding: 12px 16px; font-weight: 700; display: flex; justify-content: space-between; align-items: center; }
@@ -626,8 +646,19 @@
       <span class="badge badge-ok">🔒 Prix d'achat, Carte Grise et Revente figés en base</span>
     </div>
 
+    <div class="card" id="profitabilityPanel">
+      <div class="pro-header"><div><h3>Performance par véhicule</h3><span class="pro-note" id="profitPeriod"></span></div><div class="profit-controls">
+        <label>Période <select id="profitMonth"><option value="all">Année entière</option></select></label>
+        <label>Tri <select id="profitSort"><option value="net">Résultat décroissant</option><option value="ca">Revenus décroissants</option><option value="margin">Marge décroissante</option><option value="occ">Occupation décroissante</option></select></label>
+      </div></div>
+      <p class="pro-note">Revenus enregistrés (imports ou saisies, non rapprochés avec la banque) moins les charges suivies. Hors impôts, financement et coûts non saisis. Les gains réservés restent séparés.</p>
+      <div id="profitKpis" class="profit-kpis"></div>
+      <div id="profitVehicles" class="profit-vehicles"></div>
+      <p id="profitWarnings" class="pro-note" role="status"></p>
+    </div>
     <div class="card">
-      <h3>Synthèse Globale de la Flotte</h3>
+      <h3>Scénario annuel achat / revente</h3>
+      <p class="pro-note">Simulation : revenus et charges de l’année sélectionnée, coût d’acquisition et valeur de revente estimée. Ce n’est ni un bénéfice réalisé ni un ROI sur toute la durée de détention.</p>
       <div class="table-wrap">
         <table id="globalRoiTable"></table>
       </div>
@@ -3115,7 +3146,63 @@ function saveQuickExpense() {
 // ============================================================================
 // 7. RENTABILITÉ GLOBALE & ROI (PRIX FIGÉS)
 // ============================================================================
+// Read-only profitability calculations: no mutation to accounting or bookings.
+function profitMetrics(vehicles,year,period,line,gains){
+  const months=period==='all'?Array.from({length:12},(_,i)=>i):[Number(period)].filter(i=>Number.isInteger(i)&&i>=0&&i<12);
+  const fields=['turo','ga','assurance','entretien','nettoyage','boitierLogiciel','rented','available','reserved','missing'];
+  const empty=()=>Object.fromEntries(fields.map(k=>[k,0]));
+  const finalize=r=>{
+    r.ca=r.turo+r.ga;r.charges=r.assurance+r.entretien+r.nettoyage+r.boitierLogiciel;r.net=r.ca-r.charges;
+    r.margin=r.ca>0?r.net/r.ca:null;
+    r.occ=!r.inconsistent&&r.available>0?r.rented/r.available:null;
+    r.daily=!r.inconsistent&&r.rented>0?r.ca/r.rented:null;
+    r.costDay=!r.inconsistent&&r.rented>0?r.charges/r.rented:null;
+    return r;
+  };
+  const rows=vehicles.map(v=>{
+    const r={...empty(),vehicle:v,inconsistent:false};
+    for(const m of months){
+      const l=line(v,year,m),g=gains.map.get(v.id+':'+m);
+      r.turo+=l.caTuro;r.ga+=l.caGA;r.assurance+=l.assurance;r.entretien+=l.entretien;r.nettoyage+=l.nettoyage;r.boitierLogiciel+=l.boitierLogiciel;
+      r.rented+=l.joursLoues;r.available+=l.joursDispo;
+      if(l.joursLoues<0||l.joursDispo<0||l.joursLoues>l.joursDispo)r.inconsistent=true;
+      if(g){r.reserved+=g.turo+g.getaround;r.missing+=g.missing;}
+    }
+    return finalize(r);
+  });
+  const total={...empty(),inconsistent:false};
+  for(const r of rows){for(const k of fields)total[k]+=r[k];total.inconsistent||=r.inconsistent;}
+  return {rows,total:finalize(total)};
+}
+let profitYear=null,profitMonth='all',profitSort='net';
+function renderProfitability(){
+  const root=document.getElementById('profitabilityPanel');if(!root)return;
+  const year=db.year;
+  const sel=document.getElementById('profitMonth');
+  if(sel.options.length===1)for(let m=0;m<12;m++){const o=document.createElement('option');o.value=String(m);o.textContent=MOIS[m];sel.append(o);}
+  if(profitYear!==year){const today=bookingToday();profitYear=year;profitMonth=Number(today.slice(0,4))===year?String(Number(today.slice(5,7))-1):'all';}
+  sel.value=profitMonth;document.getElementById('profitSort').value=profitSort;
+  document.getElementById('profitPeriod').textContent=(profitMonth==='all'?'Année entière':MOIS[Number(profitMonth)])+' '+year;
+  const idx=buildEntretiensIndex(),gains=bookingGainIndex(bookings(),db.vehicles,year),{rows,total}=profitMetrics(db.vehicles,year,profitMonth,(v,y,m)=>getLigneMensuelle(v,y,m,idx),gains);
+  const money=n=>n===null?'—':escapeHTML(fmtEur(n)),pct=n=>n===null?'—':escapeHTML(fmtPct(n)),tone=n=>n<0?'negative':'positive';
+  const kpi=(title,value,cls='')=>'<div class="pro-kpi '+cls+'"><span>'+title+'</span><strong>'+value+'</strong></div>';
+  document.getElementById('profitKpis').innerHTML=[kpi('CA enregistré',money(total.ca)),kpi('Charges suivies',money(total.charges)),kpi('Résultat exploitation',money(total.net),tone(total.net)),kpi('Marge exploitation',pct(total.margin)),kpi('Gains réservés',money(total.reserved/100),'forecast')].join('');
+  const key=['net','ca','margin','occ'].includes(profitSort)?profitSort:'net';
+  rows.sort((a,b)=>(b[key]??-Infinity)-(a[key]??-Infinity)||String(a.vehicle.modele||'').localeCompare(String(b.vehicle.modele||''),'fr'));
+  document.getElementById('profitVehicles').innerHTML=rows.length?rows.map(r=>{
+    const v=r.vehicle,label=escapeHTML(v.modele||'Véhicule'),plate=escapeHTML(v.immat||'Sans plaque');
+    const turoShare=r.turo>=0&&r.ga>=0&&r.ca>0?r.turo/r.ca:null;
+    const metric=(name,value)=>'<dt>'+name+'</dt><dd>'+value+'</dd>';
+    return '<article class="profit-vehicle"><div class="profit-vehicle-head"><div><h4>'+label+'</h4><small>'+plate+'</small></div><div><small>Résultat d’exploitation</small><strong class="'+tone(r.net)+'">'+money(r.net)+'</strong></div></div><div class="profit-split"><div><small>Turo</small><b>'+money(r.turo)+'</b></div><div><small>Getaround</small><b>'+money(r.ga)+'</b></div></div>'+
+      (turoShare===null?'':'<div class="profit-bar" aria-hidden="true"><span style="width:'+(turoShare*100).toFixed(2)+'%;background:#7452ac"></span><span style="width:'+((1-turoShare)*100).toFixed(2)+'%;background:#3985ce"></span></div>')+
+      '<dl>'+metric('CA total',money(r.ca))+metric('Assurance',money(r.assurance))+metric('Entretien',money(r.entretien))+metric('Nettoyage',money(r.nettoyage))+metric('Boîtier et logiciel',money(r.boitierLogiciel))+metric('Charges totales',money(r.charges))+metric('Marge d’exploitation',pct(r.margin))+metric('Occupation déclarée',r.inconsistent?'À vérifier':pct(r.occ))+metric('Jours loués / disponibles',escapeHTML(r.rented+' / '+r.available))+metric('CA par jour loué',money(r.daily))+metric('Charges par jour loué',money(r.costDay))+'</dl><div class="profit-reserved">Gains réservés (séparés du CA) : <b>'+money(r.reserved/100)+'</b>'+(r.missing?' · '+r.missing+' montant(s) manquant(s) dans la période':'')+'</div></article>';
+  }).join(''):'<p class="pro-note">Ajoutez un véhicule pour comparer ses résultats.</p>';
+  document.getElementById('profitWarnings').textContent=[total.inconsistent?'Occupation incohérente : contrôlez les jours loués et disponibles. Indicateurs journaliers concernés masqués.':'',gains.duplicates?'Références de réservation en double exclues des gains réservés sur l’année.':'', 'Les charges fixes de la période sélectionnée peuvent inclure des mois futurs ; les gains réservés ne constituent pas un revenu supplémentaire.'].filter(Boolean).join(' ');
+}
+document.getElementById('profitMonth').addEventListener('change',e=>{profitMonth=e.target.value;renderProfitability();});
+document.getElementById('profitSort').addEventListener('change',e=>{profitSort=e.target.value;renderProfitability();});
 function renderRentabilite() {
+  renderProfitability();
   const year = db.year;
   const entIndex = buildEntretiensIndex();
   let gTuro = 0, gGA = 0, gCA = 0, gChg = 0, gJL = 0, gJD = 0, gAchat = 0, gCG = 0, gRev = 0;
@@ -3147,7 +3234,7 @@ function renderRentabilite() {
         <div class="roi-header">
           <span>VÉHICULE : ${escapeHTML(v.modele)} - ${escapeHTML(v.immat)}</span>
           <div style="display:flex; align-items:center; gap:10px;">
-            <span>ROI : ${fmtPct(roi)}</span>
+            <span>ROI simulé : ${(achat+cg)>0?fmtPct(roi):"—"}</span>
             <button class="btn btn-danger" style="padding:4px 9px; font-size:0.78rem;" title="Supprimer ce véhicule" data-action="delete-vehicle" data-veh-id="${vid}">🗑️</button>
           </div>
         </div>
@@ -3163,7 +3250,7 @@ function renderRentabilite() {
             <tr><td>Coût d'achat (€) 🔒</td><td><input class="cell-input" type="number" step="0.01" value="${achat}" data-action="update-fixed-asset" data-veh-id="${vid}" data-field="achat"></td></tr>
             <tr><td>Carte grise (€) 🔒</td><td><input class="cell-input" type="number" step="0.01" value="${cg}" data-action="update-fixed-asset" data-veh-id="${vid}" data-field="carteGrise"></td></tr>
             <tr><td>Estimatif de revente (€) 🔒</td><td><input class="cell-input" type="number" step="0.01" value="${revente}" data-action="update-fixed-asset" data-veh-id="${vid}" data-field="revente"></td></tr>
-            <tr><td>BÉNÉFICE RÉEL GLOBAL (€)</td><td>${fmtEur(benefReel)}</td></tr>
+            <tr><td>SOLDE SIMULÉ (€)</td><td>${fmtEur(benefReel)}</td></tr>
           </table>
         </div>
       </div>
@@ -3187,8 +3274,8 @@ function renderRentabilite() {
       <tr><td>Total Investissements Achats (€)</td><td>${fmtEur(gAchat)}</td></tr>
       <tr><td>Total Investissements Cartes Grises (€)</td><td>${fmtEur(gCG)}</td></tr>
       <tr><td>Total Revente Estimée Flotte (€)</td><td>${fmtEur(gRev)}</td></tr>
-      <tr class="total-row"><td>BÉNÉFICE RÉEL GLOBAL FLOTTE (€)</td><td>${fmtEur(gBenReel)}</td></tr>
-      <tr class="total-row"><td>ROI GLOBAL FLOTTE (%)</td><td>${fmtPct(gRoi)}</td></tr>
+      <tr class="total-row"><td>SOLDE SIMULÉ DE LA FLOTTE (€)</td><td>${fmtEur(gBenReel)}</td></tr>
+      <tr class="total-row"><td>ROI SIMULÉ FLOTTE (%)</td><td>${(gAchat+gCG)>0?fmtPct(gRoi):"—"}</td></tr>
     </tbody>
   `;
   document.getElementById("vehRoiCards").innerHTML = cardsHtml;

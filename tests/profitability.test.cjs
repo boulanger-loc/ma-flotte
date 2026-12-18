@@ -1,0 +1,11 @@
+const {readFileSync}=require('node:fs'),vm=require('node:vm'),assert=require('node:assert/strict'),{test}=require('node:test');
+const h=readFileSync(__dirname+'/../index.html','utf8'),ctx=vm.createContext({});
+vm.runInContext(h.slice(h.indexOf('function profitMetrics('),h.indexOf('let profitYear=')),ctx);
+const v={id:'a'},w={id:'b'};
+const line=(car,y,m)=>({caTuro:300,caGA:200,assurance:50,entretien:30,nettoyage:20,boitierLogiciel:10,joursLoues:10,joursDispo:20});
+const gains={map:new Map([['a:11',{turo:22162,getaround:0,missing:1}]])};
+test('revenus et charges par véhicule, gains distincts',()=>{let x=ctx.profitMetrics([v],2026,'11',line,gains).total;assert.equal(x.ca,500);assert.equal(x.charges,110);assert.equal(x.net,390);assert.equal(x.margin,.78);assert.equal(x.daily,50);assert.equal(x.costDay,11);assert.equal(x.reserved,22162);assert.equal(x.missing,1);});
+test('année entière et total pondéré',()=>{let x=ctx.profitMetrics([v,w],2026,'all',line,gains).total;assert.equal(x.ca,12000);assert.equal(x.charges,2640);assert.equal(x.net,9360);assert.equal(x.occ,.5);assert.equal(x.reserved,22162);});
+test('aucune location, charges présentes, pas de division par zéro',()=>{let x=ctx.profitMetrics([v],2026,'11',()=>({...line(),caTuro:0,caGA:0,joursLoues:0}),gains).total;assert.equal(x.net,-110);assert.equal(x.margin,null);assert.equal(x.daily,null);assert.equal(x.costDay,null);});
+test('jours incohérents dans un mois non masqués par le cumul annuel',()=>{let x=ctx.profitMetrics([v],2026,'all',(v,y,m)=>({...line(),joursLoues:m===5?25:5}),gains).total;assert.equal(x.inconsistent,true);assert.equal(x.occ,null);assert.equal(x.daily,null);});
+test('plateforme négative et flotte vide',()=>{let x=ctx.profitMetrics([v],2026,'11',()=>({...line(),caGA:-500}),gains).total;assert.equal(x.ca,-200);assert.equal(x.net,-310);assert.equal(x.margin,null);assert.equal(ctx.profitMetrics([],2026,'11',line,gains).total.ca,0);});

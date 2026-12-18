@@ -458,12 +458,51 @@
 .push-device{display:flex;justify-content:space-between;align-items:center;gap:10px;border:1px solid var(--border);padding:10px;border-radius:8px;margin:8px 0;flex-wrap:wrap}
 #pushLabel{padding:9px;border:1px solid var(--border);border-radius:8px;font-size:.95rem;max-width:180px}
 </style>
+<style id="workspace-comfort">
+:root{--bg:#f3f6fa;--primary:#173c60;--primary-light:#246da6;--border:#dce4ec;--muted:#526478;--text:#172b3e;--accent:#237653}
+body{font-size:16px;line-height:1.45;overflow-wrap:break-word}
+#sidebar{width:242px;background:#102e49;padding:22px 14px;gap:3px;scrollbar-width:thin}
+#sidebar h1{font-size:1.02rem;letter-spacing:0;line-height:1.4}#sidebar .subtitle{font-size:.78rem;color:#c7d7e6;margin:4px 0 19px}
+#sidebar .nav-btn{min-height:46px;font-size:.94rem;padding:10px 12px;border-radius:8px;margin:0;color:#e3edf6}
+#sidebar .nav-btn.active{background:#286394;box-shadow:inset 3px 0 #8dc8f6;font-weight:650;color:white}
+#sidebar .sidebar-footer .btn{min-height:42px;font-size:.86rem}#sidebar .sidebar-footer{gap:9px}
+#appMain{margin-left:242px;max-width:calc(100% - 242px);min-width:0;padding:26px clamp(18px,2.7vw,42px) 90px}
+#appMain>.section{max-width:1600px;margin:0 auto;min-width:0}
+.header-bar{margin-bottom:18px;gap:12px}.header-bar h2{color:#102e49;font-size:clamp(1.35rem,2.2vw,1.9rem);line-height:1.2;letter-spacing:-.025em}
+.workspace-subnav{display:flex;gap:6px;flex-wrap:wrap;background:#e7edf4;border:1px solid #dce4ec;border-radius:12px;padding:5px;margin:0 0 20px;position:sticky;top:8px;z-index:28}
+.workspace-subnav button{min-height:44px;background:transparent;color:#36516b;border:0;border-radius:8px;padding:9px 14px;font-size:.93rem;font-weight:650;cursor:pointer;flex:0 1 auto}
+.workspace-subnav button.active{background:white;color:#133c61;box-shadow:0 1px 5px #102e491c}.workspace-subnav button:hover:not(.active){background:#d7e3ef}
+[data-workspace-inactive]{display:none!important}
+.card,.pro-panel,.kpi-card,.pro-kpi,.booking-stat{border-radius:12px;box-shadow:0 2px 6px #1e3d5810;min-width:0}.card{padding:clamp(14px,2vw,23px);margin-bottom:18px}.card h3,.pro-panel h3{line-height:1.35;font-size:1.12rem}.card p,.pro-note{line-height:1.55}.pro-note,.pro-kpi small,.pro-kpi span,.kpi-card .label,.kpi-card .sub-kpi,.pro-activity span{font-size:.875rem}
+.pro-grid{grid-template-columns:minmax(0,1.25fr) minmax(0,1fr)}.pro-kpi strong,.kpi-card .value{font-variant-numeric:tabular-nums}.pro-vehicle-numbers b{overflow-wrap:anywhere}.pro-alert{align-items:flex-start}
+.btn{min-height:40px;font-size:.91rem;line-height:1.25;border-radius:8px;white-space:normal;max-width:100%}.btn:hover{transform:none}.btn:focus-visible,button:focus-visible,a:focus-visible,select:focus-visible,input:focus-visible{outline:3px solid #73b5e5;outline-offset:2px}
+button,input,select,textarea{font-family:inherit}input,select,textarea{max-width:100%}select{color:var(--text);min-height:40px}input:not([type=checkbox]):not([type=radio]):not([type=file]){min-height:36px}
+.table-wrap,.details-scroll-box,.booking-calendar-wrap{max-width:100%;overscroll-behavior-x:contain;scrollbar-width:thin}.table-wrap{border:1px solid #e3eaf0;border-radius:9px}table{font-size:.9rem}th,td{padding:10px 12px}.table-wrap th{background:#214862}.chart-box,.chart-box-sm{min-width:0}.roi-grid,.drop-grid{grid-template-columns:repeat(auto-fit,minmax(min(100%,290px),1fr))}
+#appMain [id]{scroll-margin-top:78px}.auth-card{padding:25px;box-shadow:0 15px 40px #0003}.modal{padding:20px}.modal-actions{flex-wrap:wrap}.fab-expense{bottom:20px;right:20px}
+@media (max-width:1150px){.pro-grid{grid-template-columns:1fr}.pro-kpis{grid-template-columns:repeat(3,minmax(0,1fr))}}
+@media (max-width:950px){
+ body{padding-bottom:calc(76px + env(safe-area-inset-bottom));display:block}
+ #sidebar{width:min(360px,100%);height:100dvh;max-height:100dvh;padding:18px 14px;background:#102e49;box-shadow:12px 0 0 100vw #0b1c2a70}
+ #appMain{margin-left:0;max-width:100%;width:100%;padding:16px 13px 70px}
+ .mobile-bar{padding:10px 14px;min-height:56px;background:#102e49;border-bottom:1px solid #ffffff20}.mobile-bar button{min-height:40px;font-size:.9rem}.mobile-bar>span{font-size:.98rem!important}
+ .mobile-bottom-nav{height:calc(68px + env(safe-area-inset-bottom));padding:5px 5px calc(5px + env(safe-area-inset-bottom));gap:2px}.m-nav-item{padding:4px;min-height:52px;border-radius:9px;justify-content:center;flex:1;min-width:0}.m-nav-item.active{background:#e8f1fa;color:#174e7a}.m-nav-item span:last-child{font-size:.73rem;line-height:1.1}.m-nav-item span.ico{font-size:1.25rem}
+ .header-bar{margin-bottom:12px;align-items:flex-start}.header-bar>div{max-width:100%}.header-bar h2{font-size:1.45rem}.header-bar select{min-width:0!important;max-width:100%;font-size:1rem}
+ .workspace-subnav{position:sticky;top:56px;z-index:29;flex-wrap:wrap;gap:4px;margin-bottom:14px;padding:5px;border-radius:10px}.workspace-subnav button{font-size:.875rem;flex:1 1 auto;padding:7px 10px;min-height:44px}
+ .card{padding:14px;margin-bottom:14px}.pro-grid,.charts-grid{grid-template-columns:minmax(0,1fr)}.pro-kpis,.kpi-grid,.profit-kpis{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.kpi-card{padding:12px}.kpi-card .value{font-size:1.22rem}.pro-kpi{padding:11px}.pro-kpi strong{font-size:1.22rem}.pro-activity{grid-template-columns:repeat(2,minmax(0,1fr))}.pro-panel{padding:13px}.pro-vehicle-numbers{gap:8px}.pro-vehicle-numbers b{font-size:.95rem}.pro-alert .btn{min-height:44px}
+ .btn{min-height:44px;font-size:.9rem}.booking-toolbar,.booking-controls,.filter-bar,.profit-controls{gap:8px;max-width:100%}.filter-bar label{flex:1 1 100%;min-width:0;display:flex;flex-wrap:wrap}.filter-bar select{flex:1;min-width:0;font-size:1rem}.filter-bar span{margin-left:0!important}
+ input:not([type=checkbox]):not([type=radio]):not([type=file]),select,textarea{font-size:16px!important;min-height:44px}.cell-input{min-width:86px}.booking-week{min-width:0;font-size:.95rem}.booking-calendar{min-width:820px}.booking-calendar th:first-child,.booking-calendar td:first-child{width:112px}.booking-stats{gap:6px}.booking-stat{padding:10px 8px}.booking-stat span{font-size:.8rem}
+ .details-scroll-box{max-height:68dvh}.modal,.auth-card{max-width:95vw;max-height:90dvh}.modal-actions .btn{flex:1 1 auto}.fab-expense{bottom:calc(80px + env(safe-area-inset-bottom));right:12px;padding:11px 14px;font-size:.86rem}.toast-notif{bottom:calc(78px + env(safe-area-inset-bottom))}#appMain [id]{scroll-margin-top:170px}
+ .drop-grid,.roi-grid{grid-template-columns:minmax(0,1fr)}.booking-item,.maintenance-rule{min-width:0}.maintenance-buttons .btn{min-height:44px}.pro-alert{flex-wrap:wrap}.acq-form{grid-template-columns:minmax(0,1fr)}.acq-inputs{gap:10px}.cash-controls>*{min-width:0}.profit-controls label{min-width:0}
+}
+@media(max-width:370px){.workspace-subnav button{font-size:.82rem;padding:7px 8px}.pro-kpi strong{font-size:1.07rem}.pro-kpi small{font-size:.78rem}.acq-inputs{grid-template-columns:minmax(0,1fr)}.m-nav-item span:last-child{font-size:.67rem}}
+@media(prefers-reduced-motion:reduce){*,*::before,*::after{scroll-behavior:auto!important;transition:none!important;animation-duration:.01ms!important}}
+</style>
 </head>
 <body>
 
 <div class="mobile-bar">
   <span data-action="go-dashboard" style="font-weight:700; font-size:1.05rem; cursor:pointer; display:inline-flex; align-items:center; gap:8px;">🚗 Flotte Gérance — TEST</span>
-  <button type="button" data-action="toggle-mobile-menu">☰ Plus</button>
+  <button type="button" data-action="toggle-mobile-menu" aria-controls="sidebar" aria-expanded="false">☰ Menu</button>
 </div>
 
 <aside id="sidebar">
@@ -475,15 +514,15 @@
     <button type="button" data-action="toggle-mobile-menu" class="mobile-bar" style="background:rgba(255,255,255,0.2); border:none; color:#fff; padding:6px 10px; border-radius:6px;">✕</button>
   </div>
 
-  <button class="nav-btn active" data-tab="dashboard"><span>📊 Tableau de Bord</span></button>
+  <button class="nav-btn active" data-tab="dashboard"><span>📊 Tableau de bord</span></button>
   <button class="nav-btn" data-tab="planning"><span>📆 Planning réservations</span></button>
-  <button class="nav-btn" data-tab="details"><span>📅 Détails Mensuels</span></button>
+  <button class="nav-btn" data-tab="details"><span>📅 Revenus & finances</span></button>
   <button class="nav-btn" data-tab="depenses">
-    <span>🔧 Dépenses & Entretien</span>
+    <span>🔧 Véhicules & entretien</span>
     <span id="navAlertBadge" class="nav-badge-alert" style="display:none;">0</span>
   </button>
-  <button class="nav-btn" data-tab="rentabilite"><span>💰 Rentabilité & ROI</span></button>
-  <button class="nav-btn" data-tab="imports"><span>📥 Imports / Sauvegardes</span></button>
+  <button class="nav-btn" data-tab="rentabilite"><span>💰 Analyse & simulations</span></button>
+  <button class="nav-btn" data-tab="imports"><span>📥 Imports & sauvegardes</span></button>
   <button id="navAdminBtn" class="nav-btn admin-nav" data-tab="admin" style="display:none;"><span>🛡️ Back-Office Admin</span></button>
 
   <div class="sidebar-footer">
@@ -497,13 +536,13 @@
 </aside>
 
 <!-- Barre de navigation rapide mobile (en bas) -->
-<nav class="mobile-bottom-nav">
-  <button class="m-nav-item active" data-tab="dashboard"><span class="ico">📊</span><span>Bord</span></button>
+<nav class="mobile-bottom-nav" aria-label="Navigation principale">
+  <button class="m-nav-item active" data-tab="dashboard"><span class="ico">📊</span><span>Accueil</span></button>
   <button class="m-nav-item" data-tab="planning"><span class="ico">📆</span><span>Planning</span></button>
-  <button class="m-nav-item" data-tab="details"><span class="ico">📅</span><span>Mois</span></button>
-  <button class="m-nav-item" data-tab="depenses"><span class="ico">🔧</span><span>Frais</span></button>
-  <button class="m-nav-item" data-tab="rentabilite"><span class="ico">💰</span><span>ROI</span></button>
-  <button class="m-nav-item" data-tab="imports"><span class="ico">📥</span><span>Import</span></button>
+  <button class="m-nav-item" data-tab="details"><span class="ico">📅</span><span>Finances</span></button>
+  <button class="m-nav-item" data-tab="depenses"><span class="ico">🔧</span><span>Entretien</span></button>
+  <button class="m-nav-item" data-tab="rentabilite"><span class="ico">💰</span><span>Analyse</span></button>
+
 </nav>
 
 <!-- Bouton flottant saisie rapide dépense -->
@@ -533,7 +572,7 @@
       </div>
     </div>
 
-    <div id="proDashboard" hidden>
+    <div id="proDashboard" hidden data-workspace-group="overview">
       <div class="pro-header"><div><h3>Pilotage de la flotte</h3><span class="pro-note" id="proPeriod"></span></div><label class="pro-note">Période financière <select id="proMonth"><option value="all">Année entière</option><option value="0">Janvier</option><option value="1">Février</option><option value="2">Mars</option><option value="3">Avril</option><option value="4">Mai</option><option value="5">Juin</option><option value="6">Juillet</option><option value="7">Août</option><option value="8">Septembre</option><option value="9">Octobre</option><option value="10">Novembre</option><option value="11">Décembre</option></select></label></div>
       <div class="pro-kpis" id="proKpis"></div>
       <div class="pro-grid">
@@ -541,7 +580,7 @@
         <section class="pro-panel"><div class="pro-header"><h3>Centre de notifications</h3><button class="btn btn-outline" data-action="pro-refresh">Actualiser</button></div><p class="pro-note" style="margin-bottom:10px">Alertes actualisées toutes les 30 s à l’écran. Activez les notifications téléphone ci-dessous.</p><div id="proActions" role="status"></div></section>
       </div>
     </div>
-    <div class="card" id="pushPanel" hidden>
+    <div class="card" id="pushPanel" hidden data-workspace-group="notifications">
       <div class="pro-header"><div><h3>Notifications sur téléphone — TEST</h3><span class="pro-note" id="pushService"></span></div><button class="btn btn-outline" data-action="push-refresh">Actualiser</button></div>
       <p class="pro-note">Sur Android, ouvrez le site dans Chrome. Sur iPhone (iOS 16.4 ou plus récent), ajoutez-le à l’écran d’accueil depuis Safari et ouvrez l’icône. Autorisez les notifications uniquement sur votre appareil personnel.</p>
       <div class="push-actions" style="margin:12px 0"><label class="pro-note">Nom de cet appareil <input id="pushLabel" maxlength="60" placeholder="Ex. Samsung, iPhone"></label><button id="pushEnable" class="btn btn-primary" data-action="push-enable" disabled>Activer sur cet appareil</button><button id="pushTest" class="btn btn-outline" data-action="push-test" disabled>Envoyer le test</button></div>
@@ -550,15 +589,15 @@
     </div>
     <div id="dashAlerts" class="alert-banner"></div>
     <div id="calendarDashboardAlert" class="booking-alert" hidden></div>
-    <h3 style="margin:18px 0 10px;color:var(--primary);">Synthèse annuelle</h3><div class="kpi-grid" id="dashKpis"></div>
+    <h3 data-workspace-group="annual" style="margin:18px 0 10px;color:var(--primary);">Synthèse annuelle</h3><div class="kpi-grid" id="dashKpis" data-workspace-group="annual"></div>
 
-    <div class="card" id="mailFinanceDashboard">
-      <div class="booking-toolbar"><h3 style="margin:0;">Suivi financier Gmail</h3><div class="booking-controls"><button class="btn btn-outline" data-action="mail-finance-refresh">Actualiser</button><button class="btn btn-outline" data-tab="details">Voir le journal</button></div></div>
+    <div class="card" id="mailFinanceDashboard" data-workspace-group="gmail">
+      <div class="booking-toolbar"><h3 style="margin:0;">Suivi financier Gmail</h3><div class="booking-controls"><button class="btn btn-outline" data-action="mail-finance-refresh">Actualiser</button><button class="btn btn-outline" data-tab="details" data-workspace-dest="journal">Voir le journal</button></div></div>
       <p id="mailFinanceHealth" role="status" style="margin:10px 0;font-size:.9rem;"></p>
       <div id="mailFinanceSummary" aria-live="polite"></div>
       <p style="font-size:.87rem;color:var(--muted);">Les virements signalés sont séparés du CA enregistré et des gains réservés. Aucun montant de ce journal n’est ajouté automatiquement à la comptabilité.</p>
     </div>
-    <div id="dashMainContent">
+    <div id="dashMainContent" data-workspace-group="annual">
       <div class="charts-grid">
         <div class="card" style="margin-bottom:0;">
           <h3>📈 Évolution Mensuelle : CA, Charges & Bénéfice Net</h3>
@@ -595,13 +634,13 @@
     <div class="header-bar"><div><h2>Planning des réservations</h2><p style="font-size:.92rem;color:var(--muted);margin-top:5px;">Réservations manuelles et import d’e-mails · Heure de Paris</p></div><div class="booking-controls"><button class="btn btn-outline" data-action="booking-email-open">Importer un e-mail</button><button class="btn btn-primary" data-action="booking-new">+ Nouvelle réservation</button></div></div>
     <div class="booking-stats" id="bookingStats"></div>
     <div class="booking-alert" id="bookingAlerts" role="status" hidden></div>
-    <div class="card" id="calendarAssistCard">
+    <div class="card" id="calendarAssistCard" data-workspace-group="availability">
       <div class="booking-toolbar"><h3 style="margin:0;">Blocages et disponibilités à vérifier</h3><div class="booking-controls"><button class="btn btn-outline" data-action="calendar-assist-toggle" id="calendarAssistToggle">Voir vérifiés</button></div></div>
       <p style="color:var(--muted);font-size:.87rem;margin:10px 0;">Synchronisation assistée, toutes périodes à venir. Ouvrez la plateforme cible puis confirmez uniquement après contrôle réel. Les confirmations sont déclaratives, pas vérifiées par la plateforme.</p>
       <p role="status" id="calendarAssistStatus" style="font-size:.9rem;font-weight:600;margin:8px 0;"></p>
       <div id="calendarAssistRows" class="booking-list"></div>
     </div>
-    <div class="card">
+    <div class="card" data-workspace-group="calendar">
       <div class="booking-toolbar">
         <div class="booking-controls"><button class="btn btn-outline" data-action="booking-prev" aria-label="Semaine précédente">Préc.</button><span id="bookingWeek" class="booking-week"></span><button class="btn btn-outline" data-action="booking-next" aria-label="Semaine suivante">Suiv.</button><button class="btn btn-outline" data-action="booking-today">Aujourd’hui</button></div>
         <div class="booking-controls"><label for="bookingVehicleFilter" style="font-size:.9rem;">Véhicule</label><select id="bookingVehicleFilter"><option value="all">Toute la flotte</option></select></div>
@@ -612,22 +651,22 @@
       <p id="bookingCloudStatus" aria-live="polite" style="margin-top:6px;font-size:.86rem;color:var(--muted);"></p>
       <button class="btn btn-outline" data-action="force-sync" style="margin-top:10px;">Synchroniser</button>
     </div>
-    <div class="card" id="bookingInboxCard">
+    <div class="card" id="bookingInboxCard" data-workspace-group="inbox">
       <div class="booking-toolbar"><h3 style="margin:0;">📥 Réservations reçues par e-mail</h3><div class="booking-controls"><button class="btn btn-outline" data-action="booking-inbox-toggle" id="bookingInboxToggle">Voir traitées</button><button class="btn btn-outline" data-action="booking-inbox-refresh">Actualiser</button></div></div>
       <p style="color:var(--muted);font-size:.87rem;margin:10px 0;">À vérifier avant ajout au planning. Les messages ne bloquent pas Turo ni Getaround. Après vérification et synchronisation, classez la notification.</p>
       <p id="bookingInboxStatus" role="status" style="font-size:.86rem;color:var(--muted);margin:8px 0;"></p>
       <div id="bookingInboxRows" class="booking-list"></div>
     </div>
-    <div class="card"><h3>Réservations de la semaine</h3><div id="bookingList" class="booking-list"></div></div>
+    <div class="card" data-workspace-group="calendar"><h3>Réservations de la semaine</h3><div id="bookingList" class="booking-list"></div></div>
   </section>
 
   <!-- 2. DÉTAILS MENSUELS -->
   <section id="details" class="section">
     <div class="header-bar">
-      <h2>Détails Mensuels par Véhicule</h2>
+      <h2>Revenus & finances</h2>
       <button class="btn btn-primary" data-action="open-add-modal">➕ Ajouter un Véhicule</button>
     </div>
-    <div class="card">
+    <div class="card" data-workspace-group="monthly">
       <div class="filter-bar">
         <label>📅 Période :
           <select id="filterDetailMonth">
@@ -647,12 +686,12 @@
         <table id="detailsTable"></table>
       </div>
     </div>
-    <div class="card" id="mailFinanceDetail">
+    <div class="card" id="mailFinanceDetail" data-workspace-group="journal">
       <div class="booking-toolbar"><h3 style="margin:0;">Virements par mois de réception</h3><button class="btn btn-outline" data-action="mail-finance-refresh">Actualiser</button></div>
       <p style="font-size:.87rem;color:var(--muted);margin:10px 0;">Montants signalés par e-mail, hors doublons possibles. Un virement peut regrouper plusieurs véhicules ; il n’est pas ventilé sans justificatif et ne remplace pas le CA enregistré.</p>
       <div class="table-wrap"><table id="mailFinanceMonthly"></table></div>
     </div>
-    <div class="card">
+    <div class="card" data-workspace-group="journal">
       <div class="booking-toolbar"><h3 style="margin:0;">Journal Gmail</h3><button class="btn btn-outline" data-action="mail-finance-refresh">Actualiser</button></div>
       <p style="font-size:.87rem;color:var(--muted);margin:10px 0;">Les filtres ci-dessous sont propres au journal. Les ajustements et fins de location restent à vérifier, et les rapprochements d’imports sont indicatifs.</p>
       <div class="filter-bar">
@@ -668,7 +707,7 @@
   <!-- 3. DÉPENSES PAR VÉHICULE -->
   <section id="depenses" class="section">
     <div class="header-bar">
-      <h2>Gestion des Dépenses, Compteur & Alertes</h2>
+      <h2>Véhicules & entretien</h2>
       <select id="depVehSelect" style="padding:9px 14px; border-radius:7px; border:1px solid var(--border); font-weight:600; min-width:240px;"></select>
     </div>
     <div id="depensesContent"></div>
@@ -677,11 +716,11 @@
   <!-- 4. RENTABILITÉ GLOBALE & ROI (PRIX FIGÉS) -->
   <section id="rentabilite" class="section">
     <div class="header-bar">
-      <h2>Rentabilité Globale et ROI de la Flotte</h2>
+      <h2>Analyse & simulations</h2>
       <span class="badge badge-ok">🔒 Prix d'achat, Carte Grise et Revente figés en base</span>
     </div>
 
-    <div class="card" id="profitabilityPanel">
+    <div class="card" id="profitabilityPanel" data-workspace-group="performance">
       <div class="pro-header"><div><h3>Performance par véhicule</h3><span class="pro-note" id="profitPeriod"></span></div><div class="profit-controls">
         <label>Période <select id="profitMonth"><option value="all">Année entière</option></select></label>
         <label>Tri <select id="profitSort"><option value="net">Résultat décroissant</option><option value="ca">Revenus décroissants</option><option value="margin">Marge décroissante</option><option value="occ">Occupation décroissante</option></select></label>
@@ -692,13 +731,13 @@
       <p id="profitWarnings" class="pro-note" role="status"></p>
       <p class="pro-note">Kilomètres issus des exports, affectés au mois de départ de la location (pas au mois de retour). Les ratios sont indicatifs : ils ne couvrent que les km de location identifiables, hors déplacements non importés et coûts non saisis.</p>
     </div>
-    <div class="card" id="profitHistory">
+    <div class="card" id="profitHistory" data-workspace-group="performance">
       <div class="pro-header"><div><h3>Évolution mensuelle</h3><span class="pro-note" id="profitHistoryPeriod"></span></div><div class="profit-controls"><label>Véhicule <select id="profitHistoryVehicle"><option value="">Tous les véhicules</option></select></label></div></div>
       <p class="pro-note">Résultat d’exploitation enregistré, hors gains réservés. Les mois futurs peuvent déjà inclure des charges fixes. * Km partiels : ratios masqués.</p>
       <div class="history-legend"><span><i class="history-positive"></i> Résultat positif</span><span><i class="history-negative"></i> Résultat négatif</span></div>
       <div class="table-wrap"><table id="profitHistoryTable" class="profit-history-table"></table></div>
     </div>
-    <div class="card" id="pricingPanel">
+    <div class="card" id="pricingPanel" data-workspace-group="pricing">
       <div class="pro-header"><div><h3>Assistant tarifaire</h3><span class="pro-note">Calcul par véhicule · aucune modification sur Turo ou Getaround</span></div><button type="button" class="btn btn-outline" id="priceReset">Réinitialiser</button></div>
       <div class="acq-history">
         <div class="acq-history-controls"><label>Véhicule <select id="priceVehicle"><option value="">Choisir un véhicule</option></select></label><label>Historique <select id="pricePeriod"><option value="3">3 mois clos</option><option value="6" selected>6 mois clos</option><option value="12">12 mois clos</option></select></label><button type="button" class="btn btn-primary" id="priceApply" disabled>Charger les données</button></div>
@@ -734,7 +773,7 @@
       </div>
       <p class="pro-note">Les valeurs de départ sont fictives. Tarif d’équilibre = charges variables par jour + charges fixes / jours loués. Tarif cible = seuil d’équilibre + objectif mensuel / jours loués. Il ne s’agit pas d’un prix de marché : pas de comparaison concurrentielle, saisonnalité ou prévision de l’effet d’un changement de tarif sur la demande. Résultat avant fiscalité, financement et coûts non renseignés.</p>
     </div>
-    <div class="card" id="acquisitionPanel">
+    <div class="card" id="acquisitionPanel" data-workspace-group="acquisition">
       <div class="pro-header"><div><h3>Simulateur d’acquisition</h3><span class="pro-note">Hypothèses modifiables · aucun enregistrement dans la flotte</span></div><button type="button" class="btn btn-outline" id="acqReset">Réinitialiser l’exemple</button></div>
       <p class="pro-note">Estimez les flux d’une voiture achetée comptant. Les valeurs initiales sont fictives. Vous pouvez charger les hypothèses d’exploitation d’un véhicule existant, puis les ajuster.</p>
       <div class="acq-history">
@@ -773,7 +812,7 @@
       </div>
       <p class="pro-note">Hypothèse constante sur toute la durée, hors impôts, cotisations, financement, inflation et imprévus non provisionnés. La revente est estimée et intervient uniquement à la fin ; le délai de récupération de la mise l’exclut. Les jours loués peuvent être fractionnaires car il s’agit d’une moyenne.</p>
     </div>
-    <div class="card" id="cashPanel">
+    <div class="card" id="cashPanel" data-workspace-group="cash">
       <div class="pro-header"><div><h3>Prévisionnel de trésorerie à 12 mois</h3><span class="pro-note" id="cashPeriod"></span></div><button type="button" class="btn btn-outline" id="cashReset">Réinitialiser</button></div>
       <p class="pro-note">Simulation non enregistrée. Saisissez votre solde bancaire estimé au début du premier mois ; les mouvements sont des hypothèses d’encaissement et de paiement, pas un relevé bancaire.</p>
       <form id="cashForm" autocomplete="off">
@@ -790,7 +829,7 @@
       </form>
       <p class="pro-note">* Gains confirmés annoncés, au prorata du mois de location, pas du virement ; ils ne sont jamais ajoutés automatiquement aux encaissements. Adaptez les dates de paiement et les montants. Les sorties ponctuelles (achat, emprunt, cotisations, fiscalité, réparations) sont à saisir manuellement, sans compter deux fois une dépense. Les échéances d’entretien n’ont pas de coût automatique.</p>
     </div>
-    <div class="card">
+    <div class="card" data-workspace-group="roi">
       <h3>Scénario annuel achat / revente</h3>
       <p class="pro-note">Simulation : revenus et charges de l’année sélectionnée, coût d’acquisition et valeur de revente estimée. Ce n’est ni un bénéfice réalisé ni un ROI sur toute la durée de détention.</p>
       <div class="table-wrap">
@@ -798,7 +837,7 @@
       </div>
     </div>
 
-    <div class="roi-grid" id="vehRoiCards"></div>
+    <div class="roi-grid" id="vehRoiCards" data-workspace-group="roi"></div>
   </section>
 
   <!-- 5. IMPORTS EXCEL, CSV & SAUVEGARDES -->
@@ -1882,7 +1921,7 @@ function renderImmobilisations(veh) {
   const fr = d => escapeHTML(d.split("-").reverse().join("/"));
   const style = "padding:8px; border:1px solid var(--border); border-radius:6px;";
   return `
-    <div class="card">
+    <div class="card" data-workspace-group="immobilisations">
       <h3>🚫 Immobilisations (jours exclus du taux de remplissage)</h3>
       <div style="display:flex; gap:10px; flex-wrap:wrap; align-items:center; margin-bottom:14px;">
         <label>Du <input type="date" id="immoDebut" style="${style}"></label>
@@ -2463,24 +2502,68 @@ function importLegacyExcelWorkbook(workbook, fileName) {
 // ============================================================================
 // 4. NAVIGATION & RENDU CIBLÉ PAR ONGLET (ZÉRO RECALCUL INUTILE)
 // ============================================================================
-function toggleMobileMenu() {
-  document.getElementById("sidebar")?.classList.toggle("mobile-open");
+// Navigation ergonomique : les sections restent dans le DOM et leurs données demeurent intactes.
+const workspaceViews = {
+  dashboard: [['overview','Vue d’ensemble'],['annual','Bilan annuel'],['gmail','Suivi Gmail'],['notifications','Notifications']],
+  planning: [['calendar','Calendrier'],['inbox','Réservations reçues'],['availability','Blocages à vérifier']],
+  details: [['monthly','Détails mensuels'],['journal','Virements & journal Gmail']],
+  depenses: [['maintenance','Carnet d’entretien'],['vehicle','Véhicule & coûts fixes'],['expenses','Dépenses'],['immobilisations','Immobilisations']],
+  rentabilite: [['performance','Performance'],['pricing','Tarifs'],['acquisition','Achat'],['cash','Trésorerie'],['roi','ROI & revente']]
+};
+const workspaceSelection = {};
+function workspaceSet(tab, key, scroll=false){
+  const options=workspaceViews[tab], section=document.getElementById(tab);
+  if(!options||!section)return;
+  if(!options.some(([k])=>k===key))key=workspaceSelection[tab]||options[0][0];
+  workspaceSelection[tab]=key;
+  section.querySelectorAll('[data-workspace-group]').forEach(el=>el.toggleAttribute('data-workspace-inactive',el.dataset.workspaceGroup!==key));
+  section.querySelectorAll('[data-workspace-view]').forEach(el=>{const selected=el.dataset.workspaceView===key;el.classList.toggle('active',selected);el.setAttribute('aria-pressed',String(selected));});
+  if(scroll)window.scrollTo({top:0,behavior:'instant'});
+  if(tab==='dashboard'&&key==='annual'&&typeof Chart!=='undefined') requestAnimationFrame(()=>section.querySelectorAll('canvas').forEach(canvas=>Chart.getChart(canvas)?.resize()));
 }
+function workspaceReveal(tab, anchor){
+  const el=document.getElementById(anchor), group=el?.closest('[data-workspace-group]')?.dataset.workspaceGroup;
+  if(group)workspaceSet(tab,group);
+  if(el)el.scrollIntoView({block:'start'});
+}
+function workspaceInit(){
+  Object.entries(workspaceViews).forEach(([tab,options])=>{
+    const section=document.getElementById(tab),header=section?.querySelector(':scope > .header-bar');
+    if(!header)return;
+    const nav=document.createElement('nav');nav.className='workspace-subnav';nav.setAttribute('aria-label','Options : '+header.querySelector('h2').textContent);
+    options.forEach(([key,label])=>{const b=document.createElement('button');b.type='button';b.dataset.workspaceView=key;b.textContent=label;b.setAttribute('aria-pressed','false');b.addEventListener('click',()=>workspaceSet(tab,key,true));nav.append(b);});
+    header.after(nav);workspaceSet(tab,options[0][0]);
+  });
+  document.querySelectorAll('.nav-btn.active,.m-nav-item.active').forEach(b=>b.setAttribute('aria-current','page'));
+}
+workspaceInit();
+function closeWorkspaceMenu(){
+  document.getElementById('sidebar')?.classList.remove('mobile-open');
+  document.querySelector('.mobile-bar [aria-controls="sidebar"]')?.setAttribute('aria-expanded','false');
+}
+function toggleMobileMenu() {
+  const open=document.getElementById("sidebar")?.classList.toggle("mobile-open");
+  document.querySelector('.mobile-bar [aria-controls="sidebar"]')?.setAttribute('aria-expanded',String(!!open));
+}
+document.addEventListener('keydown',e=>{if(e.key==='Escape')closeWorkspaceMenu();});
 
 function goDashboard() {
-  showTab("dashboard");
-  window.scrollTo({ top: 0, behavior: "smooth" });
+  showTab("dashboard","overview");
+  window.scrollTo({ top: 0, behavior: "instant" });
 }
 
-function showTab(tabId) {
-  if (tabId === "admin" && !isCurrentUserAdmin) return;
+function showTab(tabId, workspaceKey) {
+  if (!document.getElementById(tabId)?.classList.contains("section") || (tabId === "admin" && !isCurrentUserAdmin)) return;
+  const changed=activeTabId!==tabId;
   activeTabId = tabId;
   document.querySelectorAll(".section").forEach(s => s.classList.remove("active"));
   document.querySelectorAll(".nav-btn, .m-nav-item").forEach(b => {
-    b.classList.toggle("active", b.dataset.tab === tabId);
+    const selected=b.dataset.tab === tabId; b.classList.toggle("active", selected);
+    if(selected)b.setAttribute("aria-current","page");else b.removeAttribute("aria-current");
   });
   document.getElementById(tabId).classList.add("active");
-  document.getElementById("sidebar").classList.remove("mobile-open");
+  closeWorkspaceMenu();
+  workspaceSet(tabId,workspaceKey,changed||!!workspaceKey);
 
   if (tabId === "admin") loadAdminUsers();
   else renderActiveView();
@@ -2991,7 +3074,7 @@ function maintenanceRender(v){
   const h=(v.maintenanceLog||[]).slice().sort((a,b)=>String(b.date).localeCompare(String(a.date)));
   const costs=(v.entretiens||[]).reduce((a,e)=>{const n=Number(e.montant);return a+(Number.isFinite(n)?n:0);},0);
   const missing=h.filter(x=>!x.expenseId||!(v.entretiens||[]).some(e=>e.id===x.expenseId)).length;
-  return `<div class="card maintenance-card" id="maintenanceCard">
+  return `<div class="card maintenance-card" id="maintenanceCard" data-workspace-group="maintenance">
     <div class="pro-header"><div><h3>Carnet d’entretien intelligent</h3><p class="pro-note">Échéances saisies d’après votre carnet constructeur et vos justificatifs.</p></div><button class="btn btn-primary" data-action="add-alerte" data-veh-id="${vid}">+ Nouvelle échéance</button></div>
     <div class="maintenance-summary">
       <div><small>Dernier compteur réel</small><strong>${read.actual?number(read.km):'Non renseigné'}</strong><span>${read.actual?'Relevé du '+date(read.date)+(read.stale?' · À actualiser':''):'Saisir le relevé du véhicule'}</span><button class="btn btn-outline" data-action="maintenance-reading" data-veh-id="${vid}">Relever le compteur</button></div>
@@ -3091,9 +3174,9 @@ function renderDepenses() {
   const vid = escapeHTML(veh.id);
 
   container.innerHTML = `
-    <div class="card">
+    <div class="card" data-workspace-group="vehicle">
       <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; margin-bottom:14px;">
-        <h3>1. Paramètres, Kilométrage & Coûts Fixes — ${escapeHTML(veh.modele)} (${escapeHTML(veh.immat)})</h3>
+        <h3>Paramètres, Kilométrage & Coûts Fixes — ${escapeHTML(veh.modele)} (${escapeHTML(veh.immat)})</h3>
         <div style="display:flex; align-items:center; gap:12px; flex-wrap:wrap;">
           <label style="font-size:0.85rem; font-weight:600; color:var(--primary);">
             📅 Mise en service :
@@ -3124,8 +3207,8 @@ function renderDepenses() {
 
     ${renderImmobilisations(veh)}
 
-    <div class="card">
-      <h3>3. Suivi Entretien & Dépenses Ponctuelles</h3>
+    <div class="card" data-workspace-group="expenses">
+      <h3>Dépenses ponctuelles</h3>
       <div style="display:flex; gap:10px; flex-wrap:wrap; margin-bottom:14px;">
         <input type="date" id="entDate" value="${new Date().toISOString().slice(0,10)}" style="padding:8px; border:1px solid var(--border); border-radius:6px;">
         <select id="entType" style="padding:8px; border:1px solid var(--border); border-radius:6px; font-weight:600;">
@@ -3154,6 +3237,7 @@ function renderDepenses() {
       </div>
     </div>
   `;
+  workspaceSet("depenses",workspaceSelection.depenses);
 }
 
 function updateDateService(vehId, val) {
@@ -4872,7 +4956,7 @@ setInterval(()=>{if((activeTabId==="dashboard"||activeTabId==="details")&&!docum
 document.addEventListener("click", (e) => {
   const tabBtn = e.target.closest("[data-tab]");
   if (tabBtn) {
-    showTab(tabBtn.dataset.tab);
+    showTab(tabBtn.dataset.tab,tabBtn.dataset.workspaceDest);
     return;
   }
 
@@ -4882,7 +4966,7 @@ document.addEventListener("click", (e) => {
 
   switch (act) {
     case "pro-refresh": void proInboxLoad(true);void mailFinanceLoad(true);proRender();break;
-    case "pro-go": {const t=actionEl.dataset.dest,a=actionEl.dataset.anchor;if(["dashboard","planning","depenses","details"].includes(t)){showTab(t);if(t==="depenses"&&db.vehicles.some(v=>v.id===actionEl.dataset.vehicle)){document.getElementById("depVehSelect").value=actionEl.dataset.vehicle;renderDepenses();}if(a)document.getElementById(a)?.scrollIntoView({block:"start"});}break;}
+    case "pro-go": {const t=actionEl.dataset.dest,a=actionEl.dataset.anchor;if(["dashboard","planning","depenses","details"].includes(t)){showTab(t);if(t==="depenses"&&db.vehicles.some(v=>v.id===actionEl.dataset.vehicle)){document.getElementById("depVehSelect").value=actionEl.dataset.vehicle;renderDepenses();}if(a)workspaceReveal(t,a);}break;}
     case "mail-finance-refresh": void mailFinanceLoad(true); break;
     case "calendar-assist-toggle": calendarShowReviewed=!calendarShowReviewed; calendarAssistRender(); break;
     case "calendar-assist-confirm": calendarAssistConfirm(actionEl.dataset.taskKey,false); break;

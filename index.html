@@ -375,6 +375,26 @@
 @media(max-width:850px){.pro-grid{grid-template-columns:1fr}.pro-kpis{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:420px){.pro-panel{padding:10px}.pro-kpi{padding:11px}.pro-activity{grid-template-columns:repeat(2,minmax(0,1fr))}.pro-vehicle-numbers b{font-size:.87rem}}
 </style>
+<style>
+.maintenance-summary{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin:12px 0}
+.maintenance-summary>div{background:#f7fafc;border:1px solid var(--border);border-radius:9px;padding:12px;display:flex;flex-direction:column;gap:6px;min-width:0}
+.maintenance-summary small,.maintenance-summary span{font-size:.84rem;color:var(--muted);line-height:1.4}.maintenance-summary strong{font-size:1.2rem;color:var(--primary);overflow-wrap:anywhere}
+.maintenance-summary button{align-self:flex-start;margin-top:auto}.maintenance-rules{display:grid;gap:10px;margin:12px 0}
+.maintenance-rule{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:12px;border:1px solid var(--border);border-radius:10px;padding:14px}
+.maintenance-rule p{margin:5px 0}.maintenance-rule .pro-pill{display:inline-block;margin-left:4px}
+.maintenance-due{display:flex;gap:8px;flex-wrap:wrap;margin:8px 0}
+.maintenance-due span{display:flex;flex-direction:column;background:#edf3f8;border-radius:6px;padding:8px;color:#475569;font-size:.81rem;gap:4px}.maintenance-due b{color:#1e293b;font-size:.9rem}
+.maintenance-buttons{display:flex;gap:8px;flex-wrap:wrap;align-items:flex-start;justify-content:flex-end}
+.maintenance-rule .maintenance-buttons{flex-direction:column;align-items:stretch}
+#maintenanceDialog{border:1px solid var(--border);border-radius:14px;padding:20px;max-width:min(620px,95vw);width:100%;margin:auto;max-height:90vh;overflow:auto;color:var(--text);background:white}
+#maintenanceDialog::backdrop{background:rgba(15,23,42,.65)}
+#maintenanceFields{display:grid;gap:12px;margin:16px 0}#maintenanceFields label{display:flex;flex-direction:column;gap:5px;font-weight:600;font-size:.9rem;color:var(--text);min-width:0}
+#maintenanceFields input,#maintenanceFields select,#maintenanceFields textarea{width:100%;font-size:1rem;padding:9px;border:1px solid var(--border);border-radius:7px;background:white;color:var(--text)}
+.maintenance-form-grid{display:grid;gap:12px;grid-template-columns:repeat(2,minmax(0,1fr))}
+#maintenanceError{color:#b91c1c;font-size:.9rem;margin:10px 0}
+@media(max-width:1050px){.maintenance-summary{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:650px){.maintenance-rule{grid-template-columns:1fr}.maintenance-rule .maintenance-buttons{flex-direction:row;justify-content:flex-start}.maintenance-form-grid{grid-template-columns:1fr}#maintenanceDialog{padding:14px}}
+</style>
 </head>
 <body>
 
@@ -849,6 +869,7 @@
   </div>
 </div>
 
+<dialog id="maintenanceDialog" aria-labelledby="maintenanceTitle"><form id="maintenanceForm"><div class="pro-header"><h3 id="maintenanceTitle"></h3><button type="button" class="btn btn-outline" data-action="maintenance-close" aria-label="Fermer">Fermer</button></div><div id="maintenanceFields"></div><p id="maintenanceError" role="alert"></p><div class="maintenance-buttons"><button class="btn btn-primary" type="submit">Enregistrer</button><button class="btn btn-outline" type="button" data-action="maintenance-close">Annuler</button></div></form></dialog>
 <script>
 // ============================================================================
 // 0. CONFIGURATION CLOUD SUPABASE & ÉTAT GLOBAL OPTIMISÉ
@@ -1771,21 +1792,68 @@ function getKmTotalVehicule(veh) {
   return kmInit + kmParcourus;
 }
 
+function maintenanceDateValid(s){return typeof s==='string'&&/^20\d\d-\d\d-\d\d$/.test(s)&&Number.isFinite(Date.parse(s+'T00:00:00Z'))&&new Date(s+'T00:00:00Z').toISOString().slice(0,10)===s;}
+function maintenanceAddMonths(date,months){
+  if(!maintenanceDateValid(date)||!Number.isInteger(months)||months<1||months>240)return '';
+  const [y,m,d]=date.split('-').map(Number),target=new Date(Date.UTC(y,m-1+months,1));
+  const last=new Date(Date.UTC(target.getUTCFullYear(),target.getUTCMonth()+1,0)).getUTCDate();
+  target.setUTCDate(Math.min(d,last));const result=target.toISOString().slice(0,10);return maintenanceDateValid(result)?result:'';
+}
+function maintenanceInt(value,max=2000000){
+  if(value===null||value===undefined||String(value).trim()==='')return null;
+  if(!/^\d+$/.test(String(value).trim()))return NaN;
+  const n=Number(value);return Number.isSafeInteger(n)&&n>=0&&n<=max?n:NaN;
+}
+function maintenanceReading(v,today){
+  const r=v.maintenanceOdometer,estimate=getKmTotalVehicule(v),estimated=Number.isFinite(estimate)&&estimate>=0?Math.round(estimate):null;
+  if(r&&maintenanceDateValid(r.date)&&r.date<=today&&Number.isInteger(r.km)&&r.km>=0&&r.km<=2000000){
+    const age=(Date.parse(today)-Date.parse(r.date))/86400000;
+    return {km:r.km,date:r.date,estimated,actual:true,stale:age>30};
+  }
+  return {km:estimated,date:'',estimated,actual:false,stale:true};
+}
+function maintenanceEvaluate(al,reading,today){
+  const ik=maintenanceInt(al.intervalleKm),im=maintenanceInt(al.intervalleMois,240),last=maintenanceInt(al.dernierKm);
+  const kmDue=ik>0&&last!==null&&Number.isFinite(last)?last+ik:null;
+  const due=maintenanceDateValid(al.echeanceDate)?al.echeanceDate:im>0?maintenanceAddMonths(al.derniereDate,im):'';
+  const kmRestant=kmDue!==null&&reading.km!==null?kmDue-reading.km:null;
+  const joursRestants=due?(Date.parse(due)-Date.parse(today))/86400000:null;
+  // An import-based reading is indicative only; it must never attest service or compliance.
+  const possibleKm=kmDue!==null&&reading.estimated!==null&&reading.estimated>=kmDue&&(kmRestant===null||kmRestant>0);
+  const urgent=(kmRestant!==null&&kmRestant<=0)||(joursRestants!==null&&joursRestants<=0);
+  const verify=(!due&&!(ik>0))||(!!al.echeanceDate&&!maintenanceDateValid(al.echeanceDate))||(ik>0&&(kmRestant===null||reading.stale||possibleKm))||(im>0&&!due);
+  const proche=!urgent&&((kmRestant!==null&&kmRestant<=1000)||(joursRestants!==null&&joursRestants<=30)||verify);
+  return {...al,kmDue,due,kmRestant,joursRestants,urgent,proche,verify,possibleKm,estimated:!reading.actual};
+}
 function getAlertesVehicule(veh) {
-  const kmActuel = getKmTotalVehicule(veh);
-  const aujourdhui = new Date();
-  return (veh.alertesConfig || []).map(al => {
-    const kmRestant = al.intervalleKm > 0 ? (Number(al.dernierKm) + Number(al.intervalleKm) - kmActuel) : null;
-    let joursRestants = null;
-    if (al.intervalleMois > 0 && al.derniereDate) {
-      const dtEcheance = new Date(al.derniereDate + "T00:00:00");
-      dtEcheance.setMonth(dtEcheance.getMonth() + Number(al.intervalleMois));
-      joursRestants = Math.round((dtEcheance - aujourdhui) / (1000 * 60 * 60 * 24));
-    }
-    const urgent = (kmRestant !== null && kmRestant <= 0) || (joursRestants !== null && joursRestants <= 0);
-    const proche = !urgent && ((kmRestant !== null && kmRestant <= 1000) || (joursRestants !== null && joursRestants <= 30));
-    return { ...al, kmRestant, joursRestants, urgent, proche };
-  });
+  const today=bookingToday(),reading=maintenanceReading(veh,today);
+  return (veh.alertesConfig||[]).map(al=>maintenanceEvaluate(al,reading,today));
+}
+function maintenanceRuleInput(input,today){
+  const nom=String(input.nom||'').trim(),intervalleKm=maintenanceInt(input.intervalleKm),intervalleMois=maintenanceInt(input.intervalleMois,240),dernierKm=maintenanceInt(input.dernierKm);
+  const derniereDate=input.derniereDate||'',echeanceDate=input.echeanceDate||'';
+  if(!nom||nom.length>100)throw Error('Indiquez un intitulé (100 caractères maximum).');
+  if([intervalleKm,intervalleMois,dernierKm].some(Number.isNaN))throw Error('Les kilomètres et mois doivent être des entiers positifs dans les limites indiquées.');
+  if(!(intervalleKm>0)&&!(intervalleMois>0)&&!echeanceDate)throw Error('Indiquez au moins un intervalle ou une échéance précise.');
+  if(intervalleKm>0&&dernierKm===null)throw Error('Indiquez le kilométrage de la dernière intervention.');
+  if(derniereDate&&(!maintenanceDateValid(derniereDate)||derniereDate>today))throw Error('Date de dernière intervention invalide.');
+  if(intervalleMois>0&&!derniereDate&&!echeanceDate)throw Error('Indiquez la date de la dernière intervention ou une échéance précise.');
+  if(echeanceDate&&(!maintenanceDateValid(echeanceDate)||(derniereDate&&echeanceDate<=derniereDate)))throw Error('Échéance précise invalide : elle doit suivre la dernière intervention.');
+  return {nom,intervalleKm:intervalleKm||0,intervalleMois:intervalleMois||0,dernierKm,derniereDate,echeanceDate};
+}
+function maintenanceCompletion(rule,input,today){
+  const date=input.date,km=maintenanceInt(input.km),nextDate=input.nextDate||'',desc=String(input.desc||'').trim();
+  if(!maintenanceDateValid(date)||date>today||(rule.derniereDate&&date<rule.derniereDate))throw Error('Date invalide : choisissez une intervention réalisée, non antérieure à la précédente.');
+  if(Number.isNaN(km)||(rule.intervalleKm>0&&km===null))throw Error('Indiquez le kilométrage réel de l’intervention.');
+  const prev=maintenanceInt(rule.dernierKm);
+  if(km!==null&&prev!==null&&Number.isFinite(prev)&&km<prev)throw Error('Le kilométrage ne peut pas être inférieur à celui de la dernière intervention.');
+  if(nextDate&&(!maintenanceDateValid(nextDate)||nextDate<=date))throw Error('La prochaine échéance doit être postérieure à l’intervention.');
+  if(rule.echeanceDate&&!(Number(rule.intervalleMois)>0)&&!nextDate)throw Error('Indiquez la prochaine date d’échéance précise.');
+  if(desc.length>500)throw Error('Description limitée à 500 caractères.');
+  const raw=String(input.amount??'').trim();let amount=null;
+  if(raw){if(!/^\d{1,7}(?:[.,]\d{1,2})?$/.test(raw))throw Error('Montant invalide (0 accepté).');amount=Number(raw.replace(',','.'));}
+  if(input.expenseId&&amount!==null)throw Error('Choisissez une dépense existante OU un nouveau montant, pas les deux.');
+  return {date,km,nextDate,desc,amount,expenseId:input.expenseId||'',next:{...rule,derniereDate:date,dernierKm:km===null?rule.dernierKm:km,echeanceDate:nextDate}};
 }
 
 // ============================================================================
@@ -2194,6 +2262,8 @@ function importLegacyExcelWorkbook(workbook, fileName) {
       if (oldV.kmInitial) newV.kmInitial = oldV.kmInitial;
       if (oldV.kmTrips) newV.kmTrips = oldV.kmTrips;
       if (oldV.alertesConfig) newV.alertesConfig = oldV.alertesConfig;
+      if (oldV.maintenanceOdometer) newV.maintenanceOdometer = oldV.maintenanceOdometer;
+      if (oldV.maintenanceLog) newV.maintenanceLog = oldV.maintenanceLog;
     }
   });
 
@@ -2282,7 +2352,7 @@ function renderAlerts() {
       if (a.urgent || a.proche) {
         alertCount++;
         const cls = a.urgent ? "alert-danger" : "alert-warn";
-        const icon = a.urgent ? "🚨 ENTRETIEN DÉPASSÉ" : "⚠️ ENTRETIEN PROCHE";
+        const icon = a.urgent ? "🚨 ÉCHÉANCE ATTEINTE" : a.verify ? "⚠️ ENTRETIEN À VÉRIFIER" : "⚠️ ENTRETIEN PROCHE";
         const detailKm = a.kmRestant !== null ? `${a.kmRestant} km restants` : "";
         const detailTemps = a.joursRestants !== null ? `${a.joursRestants} jours restants` : "";
         const sep = (detailKm && detailTemps) ? " • " : "";
@@ -2734,6 +2804,102 @@ function renderLigneDepense(l) {
     </tr>`;
 }
 
+function maintenanceRender(v){
+  const today=bookingToday(),read=maintenanceReading(v,today),rows=getAlertesVehicule(v),vid=escapeHTML(v.id);
+  const number=n=>n===null||n===undefined||!Number.isFinite(n)?'—':Math.round(n).toLocaleString('fr-FR')+' km';
+  const date=d=>maintenanceDateValid(d)?d.split('-').reverse().join('/'):'—';
+  const h=(v.maintenanceLog||[]).slice().sort((a,b)=>String(b.date).localeCompare(String(a.date)));
+  const costs=(v.entretiens||[]).reduce((a,e)=>{const n=Number(e.montant);return a+(Number.isFinite(n)?n:0);},0);
+  const missing=h.filter(x=>!x.expenseId||!(v.entretiens||[]).some(e=>e.id===x.expenseId)).length;
+  return `<div class="card maintenance-card" id="maintenanceCard">
+    <div class="pro-header"><div><h3>Carnet d’entretien intelligent</h3><p class="pro-note">Échéances saisies d’après votre carnet constructeur et vos justificatifs.</p></div><button class="btn btn-primary" data-action="add-alerte" data-veh-id="${vid}">+ Nouvelle échéance</button></div>
+    <div class="maintenance-summary">
+      <div><small>Dernier compteur réel</small><strong>${read.actual?number(read.km):'Non renseigné'}</strong><span>${read.actual?'Relevé du '+date(read.date)+(read.stale?' · À actualiser':''):'Saisir le relevé du véhicule'}</span><button class="btn btn-outline" data-action="maintenance-reading" data-veh-id="${vid}">Relever le compteur</button></div>
+      <div><small>Compteur estimé par imports</small><strong>${number(read.estimated)}</strong><span>Initial + trajets importés · indicatif</span></div>
+      <div><small>Échéances à vérifier</small><strong>${rows.filter(a=>a.urgent||a.proche).length} / ${rows.length}</strong><span>${rows.filter(a=>a.urgent).length} atteinte(s) selon les données</span></div>
+      <div><small>Dépenses ponctuelles enregistrées</small><strong>${escapeHTML(fmtEur(costs))}</strong><span>Toutes dates · hors nettoyage séparé</span></div>
+    </div>
+    <p class="pro-note" style="margin:10px 0">Le carnet ne certifie pas l’état mécanique. Un relevé de plus de 30 jours ou une estimation seule doit être vérifié. Seuils d’alerte : 1 000 km ou 30 jours avant l’échéance.</p>
+    <div class="maintenance-rules">${rows.length?rows.slice().sort((a,b)=>Number(b.urgent)-Number(a.urgent)||Number(b.proche)-Number(a.proche)).map(a=>{
+      const aid=escapeHTML(a.id),status=a.urgent?'Échéance atteinte (données déclarées)':a.verify?'À vérifier':a.proche?'Échéance proche':'Suivi à jour';
+      return `<article class="maintenance-rule"><div><strong>${escapeHTML(a.nom)}</strong> <span class="pro-pill ${a.urgent?'danger':a.proche?'warn':'ok'}">${status}</span>
+      <p class="pro-note">Dernière intervention : ${date(a.derniereDate)} · ${number(maintenanceInt(a.dernierKm))}</p>
+      <p class="pro-note">${a.intervalleKm>0?'Tous les '+escapeHTML(String(a.intervalleKm))+' km · ':''}${a.intervalleMois>0?'Tous les '+escapeHTML(String(a.intervalleMois))+' mois':''}</p>
+      <div class="maintenance-due"><span>Prochain compteur <b>${number(a.kmDue)}</b></span><span>Prochaine date <b>${date(a.due)}</b></span><span>Reste <b>${a.kmRestant===null?'—':number(a.kmRestant)+(a.estimated?' (est.)':'')}</b> · <b>${a.joursRestants===null?'—':a.joursRestants+' j'}</b></span></div>
+      ${a.verify?'<p class="pro-note">Vérifiez les données de référence et le compteur réel.</p>':''}</div>
+      <div class="maintenance-buttons"><button class="btn btn-success" data-action="reset-alerte" data-veh-id="${vid}" data-al-id="${aid}">Enregistrer une intervention</button><button class="btn btn-outline" data-action="maintenance-edit" data-veh-id="${vid}" data-al-id="${aid}">Modifier</button><button class="btn btn-outline" data-action="del-alerte" data-veh-id="${vid}" data-al-id="${aid}">Supprimer la règle</button></div></article>`;
+    }).join(''):'<p class="pro-note">Aucune échéance configurée. Ajoutez une vidange, un contrôle technique, une révision, des pneus ou une autre intervention.</p>'}</div>
+    <h3 style="margin:18px 0 8px">Historique des interventions validées</h3><p class="pro-note">Les dépenses associées sont comptées une seule fois dans les dépenses existantes.${missing?' '+missing+' intervention(s) sans dépense associée vérifiable.':''}</p>
+    <div class="table-wrap"><table><thead><tr><th>Date</th><th>Intervention</th><th>Compteur</th><th>Coût lié</th><th>Justificatif / notes</th></tr></thead><tbody>${h.length?h.slice(0,100).map(e=>{
+      const expense=e.expenseId&&(v.entretiens||[]).find(x=>x.id===e.expenseId);
+      return '<tr><td>'+date(e.date)+'</td><td>'+escapeHTML(e.nom)+'</td><td>'+number(e.km)+'</td><td>'+(expense?escapeHTML(fmtEur(expense.montant)):e.expenseId?'Dépense introuvable':'Non renseigné')+'</td><td>'+escapeHTML(e.desc||'—')+'</td></tr>';
+    }).join(''):'<tr><td colspan="5">Aucune intervention validée dans le carnet. Les dépenses historiques sont conservées plus bas.</td></tr>'}</tbody></table></div>${h.length>100?'<p class="pro-note">100 dernières interventions affichées ; l’historique complet est conservé dans la sauvegarde JSON.</p>':''}
+    </div>`;
+}
+let maintenanceCtx=null;
+function maintenanceClose(){maintenanceCtx=null;const d=document.getElementById('maintenanceDialog');if(d?.open)d.close();document.getElementById('maintenanceFields')?.replaceChildren();}
+function maintenanceWritable(){return isCurrentState(syncState)&&syncState.ready&&!syncState.conflict;}
+function maintenanceOpen(mode,vid,aid){
+  if(!maintenanceWritable())return alert('Synchronisez la flotte avant de modifier le carnet.');
+  const v=db.vehicles.find(x=>x.id===vid),rule=aid&&v?.alertesConfig?.find(x=>x.id===aid);if(!v||(aid&&!rule))return;
+  const today=bookingToday(),read=maintenanceReading(v,today);
+  const d=document.getElementById('maintenanceDialog'),fields=document.getElementById('maintenanceFields'),title=document.getElementById('maintenanceTitle');
+  maintenanceCtx={mode,vid,aid:aid||null,state:syncState,snapshot:JSON.stringify(v)};
+  const input=(name,label,type,value='',extras='')=>'<label>'+label+'<input name="'+name+'" type="'+type+'" value="'+escapeHTML(String(value??''))+'" '+extras+'></label>';
+  const dates='min="2000-01-01" max="'+today+'"',km='min="0" max="2000000" step="1"';
+  const hint='<p class="pro-note">';
+  if(mode==='reading'){
+    title.textContent='Nouveau relevé compteur — '+v.modele;
+    fields.innerHTML=input('date','Date du relevé','date',today,dates+' required')+input('km','Kilométrage réel (km)','number','',km+' required')+hint+'Ne modifie pas le compteur historique des imports. Ce relevé est utilisé pour les alertes du carnet.</p>';
+  }else if(mode==='rule'){
+    title.textContent=(rule?'Modifier l’échéance':'Nouvelle échéance')+' — '+v.modele;
+    const templates=['Vidange / Révision','Contrôle technique','Pneumatiques','Freins','Courroie de distribution','Batterie','Climatisation','Autre'];
+    fields.innerHTML='<label>Intervention<input name="nom" list="maintenanceTypes" maxlength="100" required value="'+escapeHTML(rule?.nom||'')+'" placeholder="Ex. Vidange"><datalist id="maintenanceTypes">'+templates.map(n=>'<option value="'+escapeHTML(n)+'"></option>').join('')+'</datalist></label>'+
+      '<div class="maintenance-form-grid">'+input('intervalleKm','Intervalle en kilomètres','number',rule?.intervalleKm||'',km)+input('intervalleMois','Intervalle en mois','number',rule?.intervalleMois||'','min="0" max="240" step="1"')+input('dernierKm','Km de la dernière intervention','number',rule?.dernierKm??'',km)+input('derniereDate','Date de la dernière intervention','date',rule?.derniereDate||'',dates)+input('echeanceDate','Échéance précise (facultative)','date',rule?.echeanceDate||'','min="2000-01-01" max="2099-12-31"')+'</div>'+hint+'Renseignez le kilométrage et/ou la périodicité réels. Une date précise remplace le calcul mensuel, sans supprimer une échéance kilométrique. Aucun intervalle n’est présélectionné.</p>';
+  }else if(mode==='complete'){
+    title.textContent='Intervention réalisée — '+rule.nom;
+    fields.innerHTML='<div class="maintenance-form-grid">'+input('date','Date de réalisation','date',today,dates+' required')+input('km','Kilométrage réel lors de l’intervention','number','',km+(rule.intervalleKm>0?' required':''))+input('amount','Nouveau coût TTC (€) — facultatif','number','','min="0" max="9999999" step="0.01"')+input('nextDate','Nouvelle échéance précise (si nécessaire)','date','','min="2000-01-01" max="2099-12-31"')+'</div><label>Associer une dépense existante (facultatif)<select name="expenseId"><option value="">Aucune</option>'+[...(v.entretiens||[])].sort((a,b)=>String(b.date).localeCompare(String(a.date))).filter(e=>!(v.maintenanceLog||[]).some(h=>h.expenseId===e.id)).slice(0,200).map(e=>'<option value="'+escapeHTML(e.id)+'">'+escapeHTML(e.date+' · '+e.type+' · '+fmtEur(e.montant))+'</option>').join('')+'</select></label><label>Garage / référence de facture / notes<textarea name="desc" maxlength="500" rows="3" placeholder="Facultatif"></textarea></label>'+hint+'Saisissez un nouveau coût uniquement s’il n’est pas déjà dans les dépenses. Laissez vide si inconnu. L’intervention met à jour les prochaines échéances, sans modifier les réservations. Si une échéance précise sans intervalle mensuel est utilisée, indiquez sa nouvelle date.</p>';
+  }else return maintenanceClose();
+  document.getElementById('maintenanceError').textContent='';d.showModal();fields.querySelector('input')?.focus();
+}
+function maintenanceSubmit(e){
+  e.preventDefault();const ctx=maintenanceCtx;if(!ctx)return;
+  const error=document.getElementById('maintenanceError'),v=db.vehicles.find(x=>x.id===ctx.vid);
+  if(!maintenanceWritable()||!isCurrentState(ctx.state)||!v||JSON.stringify(v)!==ctx.snapshot){error.textContent='Les données ont changé ou la synchronisation est indisponible. Fermez puis rouvrez le formulaire.';return;}
+  const input=Object.fromEntries(new FormData(e.target)),today=bookingToday(),rule=(v.alertesConfig||[]).find(a=>a.id===ctx.aid);
+  try{
+    if(ctx.mode==='reading'){
+      const km=maintenanceInt(input.km),date=input.date;
+      if(km===null||Number.isNaN(km)||!maintenanceDateValid(date)||date>today)throw Error('Date ou kilométrage réel invalide.');
+      if(v.maintenanceOdometer&&(date<v.maintenanceOdometer.date||km<v.maintenanceOdometer.km))throw Error('Le relevé ne peut pas être antérieur ou inférieur au dernier relevé réel. Vérifiez le compteur.');
+      v.maintenanceOdometer={km,date};
+    }else if(ctx.mode==='rule'){
+      const updated=maintenanceRuleInput(input,today);
+      if(!v.alertesConfig)v.alertesConfig=[];
+      if(rule)Object.assign(rule,updated);else v.alertesConfig.push({id:crypto.randomUUID(),...updated});
+    }else if(ctx.mode==='complete'&&rule){
+      const x=maintenanceCompletion(rule,input,today);
+      let expense=x.expenseId?(v.entretiens||[]).find(e=>e.id===x.expenseId):null;
+      if(x.expenseId&&(!expense||expense.date!==x.date||(v.maintenanceLog||[]).some(h=>h.expenseId===x.expenseId)))throw Error('La dépense associée doit être de la même date et ne pas être déjà liée à une intervention.');
+      // Commit only after all checks. A new expense is inserted exactly once into the existing accounting list.
+      if(x.amount!==null){expense={id:crypto.randomUUID(),date:x.date,type:rule.nom,desc:x.desc,montant:x.amount};if(!v.entretiens)v.entretiens=[];v.entretiens.push(expense);}
+      if(!v.maintenanceLog)v.maintenanceLog=[];
+      v.maintenanceLog.push({id:crypto.randomUUID(),ruleId:rule.id,nom:rule.nom,date:x.date,km:x.km,desc:x.desc,expenseId:expense?.id||null});
+      Object.assign(rule,x.next);
+      if(x.km!==null&&(!v.maintenanceOdometer||(x.date>=v.maintenanceOdometer.date&&x.km>=v.maintenanceOdometer.km)))v.maintenanceOdometer={km:x.km,date:x.date};
+    }else throw Error('Intervention introuvable.');
+    maintenanceClose();saveDB();markAllDirty();renderActiveView();showToast('✅ Carnet mis à jour — synchronisation en cours');
+  }catch(err){error.textContent=err.message||'Saisie invalide.';}
+}
+function maintenanceDelete(vid,aid){
+  if(!maintenanceWritable())return alert('Synchronisez la flotte avant de modifier le carnet.');
+  const v=db.vehicles.find(x=>x.id===vid);if(!v||!v.alertesConfig?.some(a=>a.id===aid))return;
+  if(!confirm('Supprimer uniquement cette règle de rappel ? Les interventions et dépenses existantes sont conservées.'))return;
+  v.alertesConfig=v.alertesConfig.filter(a=>a.id!==aid);saveDB();markAllDirty();renderActiveView();
+}
+document.getElementById('maintenanceForm').addEventListener('submit',maintenanceSubmit);
+document.getElementById('maintenanceDialog').addEventListener('cancel',e=>{e.preventDefault();maintenanceClose();});
+
 function renderDepenses() {
   const vehId = document.getElementById("depVehSelect").value;
   const veh = db.vehicles.find(v => v.id === vehId);
@@ -2742,7 +2908,6 @@ function renderDepenses() {
 
   const totFixe = (Number(veh.fraisFixes.assurance) || 0) + (Number(veh.fraisFixes.boitier) || 0) + (Number(veh.fraisFixes.logiciel) || 0);
   const kmActuel = getKmTotalVehicule(veh);
-  const alertes = getAlertesVehicule(veh);
   const vid = escapeHTML(veh.id);
 
   container.innerHTML = `
@@ -2775,41 +2940,7 @@ function renderDepenses() {
       </div>
     </div>
 
-    <div class="card">
-      <h3>2. Alertes d'Entretien Programmées (Km & Temps)</h3>
-      <div style="display:flex; gap:8px; flex-wrap:wrap; margin-bottom:14px;">
-        <input type="text" id="alNom" placeholder="Ex: Vidange, Révision, Contrôle Technique" style="padding:8px; border:1px solid var(--border); border-radius:6px; flex:1; min-width:180px;">
-        <input type="number" id="alIntKm" placeholder="Intervalle km (ex: 15000)" style="padding:8px; border:1px solid var(--border); border-radius:6px; width:165px;">
-        <input type="number" id="alIntMois" placeholder="Intervalle mois (ex: 12)" style="padding:8px; border:1px solid var(--border); border-radius:6px; width:165px;">
-        <input type="number" id="alDerKm" placeholder="Km au dernier" value="${kmActuel}" style="padding:8px; border:1px solid var(--border); border-radius:6px; width:145px;">
-        <input type="date" id="alDerDate" value="${new Date().toISOString().slice(0,10)}" style="padding:8px; border:1px solid var(--border); border-radius:6px;">
-        <button class="btn btn-primary" data-action="add-alerte" data-veh-id="${vid}">🔔 Ajouter alerte</button>
-      </div>
-      <div class="table-wrap">
-        <table>
-          <thead><tr><th>Entretien</th><th>Règle Km</th><th>Règle Temps</th><th>Statut / Échéance</th><th>Actions</th></tr></thead>
-          <tbody>
-            ${alertes.map(a => {
-              const badgeCls = a.urgent ? "badge-danger" : (a.proche ? "badge-warn" : "badge-ok");
-              const statutTxt = a.urgent ? "À FAIRE IMMÉDIATEMENT" : (a.proche ? "Bientôt dû" : "OK");
-              const aid = escapeHTML(a.id);
-              return `
-                <tr>
-                  <td><b>${escapeHTML(a.nom)}</b></td>
-                  <td>${a.intervalleKm > 0 ? `Tous les ${a.intervalleKm} km (reste ${a.kmRestant} km)` : "-"}</td>
-                  <td>${a.intervalleMois > 0 ? `Tous les ${a.intervalleMois} mois (reste ${a.joursRestants} j)` : "-"}</td>
-                  <td><span class="badge ${badgeCls}">${statutTxt}</span></td>
-                  <td>
-                    <button class="btn btn-success" style="padding:4px 8px; font-size:0.75rem;" data-action="reset-alerte" data-veh-id="${vid}" data-al-id="${aid}">✅ Effectué aujourd'hui</button>
-                    <button class="btn btn-danger" style="padding:4px 8px; font-size:0.75rem;" data-action="del-alerte" data-veh-id="${vid}" data-al-id="${aid}">Suppr.</button>
-                  </td>
-                </tr>
-              `;
-            }).join("")}
-          </tbody>
-        </table>
-      </div>
-    </div>
+    ${maintenanceRender(veh)}
 
     ${renderImmobilisations(veh)}
 
@@ -2860,43 +2991,7 @@ function updateFixe(vehId, field, val) {
   if (v) { v.fraisFixes[field] = parseFloat(val) || 0; saveDB(); markAllDirty(); renderActiveView(); showToast("✅ Coût fixe enregistré"); }
 }
 
-function addAlerteConfig(vehId) {
-  const v = db.vehicles.find(x => x.id === vehId);
-  const nom = document.getElementById("alNom").value.trim();
-  const intervalleKm = parseInt(document.getElementById("alIntKm").value, 10) || 0;
-  const intervalleMois = parseInt(document.getElementById("alIntMois").value, 10) || 0;
-  const dernierKm = parseInt(document.getElementById("alDerKm").value, 10) || 0;
-  const derniereDate = document.getElementById("alDerDate").value;
-  if (!nom || (intervalleKm <= 0 && intervalleMois <= 0)) return alert("Saisis un nom et au moins un intervalle en km ou en mois.");
-  if (!v.alertesConfig) v.alertesConfig = [];
-  v.alertesConfig.push({ id: "al_" + Date.now(), nom, intervalleKm, intervalleMois, dernierKm, derniereDate });
-  saveDB();
-  markAllDirty();
-  renderActiveView();
-  showToast("🔔 Alerte créée");
-}
-
-function resetAlerte(vehId, alId) {
-  const v = db.vehicles.find(x => x.id === vehId);
-  const al = (v.alertesConfig || []).find(a => a.id === alId);
-  if (al) {
-    al.dernierKm = getKmTotalVehicule(v);
-    al.derniereDate = new Date().toISOString().slice(0, 10);
-    saveDB();
-    markAllDirty();
-    renderActiveView();
-    showToast("✅ Alerte réinitialisée");
-  }
-}
-
-function delAlerte(vehId, alId) {
-  const v = db.vehicles.find(x => x.id === vehId);
-  v.alertesConfig = (v.alertesConfig || []).filter(a => a.id !== alId);
-  saveDB();
-  markAllDirty();
-  renderActiveView();
-}
-
+// Maintenance rules and completion are managed by the carnet modal.
 function addEntretien(vehId) {
   const v = db.vehicles.find(x => x.id === vehId);
   const date = document.getElementById("entDate").value;
@@ -2927,6 +3022,8 @@ function editEntretien(vehId, entId, field, val) {
 
 function delEntretien(vehId, entId) {
   const v = db.vehicles.find(x => x.id === vehId);
+  if (!v) return;
+  if ((v.maintenanceLog||[]).some(x=>x.expenseId===entId)&&!confirm("Cette dépense est liée à une intervention du carnet. La supprimer sans effacer l’historique ni modifier les échéances ?"))return;
   v.entretiens = v.entretiens.filter(e => e.id !== entId);
   saveDB();
   markAllDirty();
@@ -3680,7 +3777,7 @@ function renderBookingPlanning(){
   document.getElementById('bookingList').innerHTML=visible.length?visible.map(r=>`<article class="booking-item ${ids.has(r.id)?'conflict':''} ${r.status==='cancelled'?'cancelled':''}"><div><span class="booking-label ${r.platform}">${escapeHTML(bookingSources[r.platform])}</span> <span class="badge ${ids.has(r.id)?'badge-danger':r.status==='cancelled'?'badge-warn':'badge-ok'}">${ids.has(r.id)?'Conflit':escapeHTML(bookingStatusText(r))}</span><strong>${escapeHTML(bookingVehicleLabel(r.vehicleId,r.vehicleLabel))}</strong><p>${escapeHTML(bookingHuman.format(new Date(r.start)))} – ${escapeHTML(bookingHuman.format(new Date(r.end)))}</p>${r.reference?`<p>Réf. ${escapeHTML(r.reference)}</p>`:''}${r.platform!=='manual'&&r.status==='confirmed'?`<p>Gain annoncé : ${escapeHTML(bookingGainDisplay(r.gainCents))}</p>`:''}</div><button class="btn btn-outline" data-action="booking-edit" data-booking-id="${escapeHTML(r.id)}">Modifier</button></article>`).join(''):'<p style="color:var(--muted);">Aucun créneau sur cette semaine.</p>';
 }
 function bookingNavigate(delta){bookingWeekStart=delta===0?bookingMonday(bookingToday()):bookingDatePlus(bookingWeekStart,delta*7);renderBookingPlanning();}
-function bookingReset(){proReset();bookingClose();bookingEmailClose();bookingInboxReset();mailFinanceReset();calendarAssistReset();bookingFilter='all';bookingWeekStart=bookingMonday(bookingToday());}
+function bookingReset(){maintenanceClose();proReset();bookingClose();bookingEmailClose();bookingInboxReset();mailFinanceReset();calendarAssistReset();bookingFilter='all';bookingWeekStart=bookingMonday(bookingToday());}
 document.getElementById('bookingForm').addEventListener('submit',bookingSave);
 document.getElementById('bookingForm').addEventListener('change',e=>{if(!['bookingAcknowledge','bookingEmailReviewConfirmed'].includes(e.target.id)){document.getElementById('bookingEmailReviewConfirmed').checked=false;document.getElementById('bookingAcknowledge').checked=false;document.getElementById('bookingConfirmConflict').style.display='none';bookingSetError('');}});
 
@@ -4149,10 +4246,10 @@ function proRender(){
   ].join('');
   const op=proOperations(db.vehicles,bookings(),now),alerts=[];
   const label=v=>escapeHTML(v.modele||'Véhicule')+' · '+escapeHTML(v.immat||'Sans plaque');
-  const add=(level,title,detail,tab,anchor='')=>alerts.push({level,title,detail,tab,anchor});
+  const add=(level,title,detail,tab,anchor='',vehicle='')=>alerts.push({level,title,detail,tab,anchor,vehicle});
   if(syncState.conflict||syncState.pending)add('danger','Synchronisation de la flotte à vérifier','Des modifications locales peuvent ne pas être synchronisées.','dashboard');
   for(const [a,b] of op.conflicts)add('danger','Conflit de créneaux',bookingVehicleLabel(a.vehicleId,a.vehicleLabel)+' · '+bookingSources[a.platform]+' / '+bookingSources[b.platform],'planning','bookingAlerts');
-  for(const v of db.vehicles)for(const a of getAlertesVehicule(v))if(a.urgent||a.proche)add(a.urgent?'danger':'warn',a.urgent?'Entretien dépassé':'Entretien proche',v.modele+' · '+a.nom+' · '+[a.kmRestant!==null?a.kmRestant+' km':null,a.joursRestants!==null?a.joursRestants+' j':null].filter(x=>x!==null).join(' / '),'depenses');
+  for(const v of db.vehicles)for(const a of getAlertesVehicule(v))if(a.urgent||a.proche)add(a.urgent?'danger':'warn',a.urgent?'Échéance entretien atteinte':a.verify?'Entretien à vérifier':'Entretien proche',v.modele+' · '+a.nom+' · '+[a.kmRestant!==null?a.kmRestant+' km':null,a.joursRestants!==null?a.joursRestants+' j':null].filter(x=>x!==null).join(' / '),'depenses','maintenanceCard',v.id);
   for(const s of op.status)if(s.tone==='danger')add('danger','État du véhicule incohérent',s.vehicle.modele+' · vérifier les immobilisations et réservations','planning');
   if(op.orphaned.length)add('warn','Réservations hors flotte',op.orphaned.length+' créneau(x) à rapprocher','planning');
   if(op.pending.length)add('warn','Disponibilités à contrôler',op.pending.length+' action(s) sur Turo / Getaround','planning','calendarAssistCard');
@@ -4166,7 +4263,7 @@ function proRender(){
     ['En location',op.status.filter(s=>s.status==='En location (planning)').length],
     ['Réservations à venir',op.future.length],['Retours / 24 h',op.returns.length],['Actions à vérifier',alerts.filter(a=>a.level!=='info').length]
   ].map(([l,n])=>'<div><strong>'+n+'</strong><span>'+l+'</span></div>').join('');
-  document.getElementById('proActions').innerHTML=alerts.length?alerts.slice(0,25).map(a=>'<div class="pro-alert '+a.level+'"><div><strong>'+escapeHTML(a.title)+'</strong><p>'+escapeHTML(a.detail)+'</p></div><button class="btn btn-outline" data-action="pro-go" data-dest="'+a.tab+'" data-anchor="'+a.anchor+'">Voir</button></div>').join('')+(alerts.length>25?'<p class="pro-note">'+(alerts.length-25)+' autres alertes : consulter le planning et les dépenses.</p>':''):'<p class="pro-note">Aucune action détectée dans les données chargées.</p>';
+  document.getElementById('proActions').innerHTML=alerts.length?alerts.slice(0,25).map(a=>'<div class="pro-alert '+a.level+'"><div><strong>'+escapeHTML(a.title)+'</strong><p>'+escapeHTML(a.detail)+'</p></div><button class="btn btn-outline" data-action="pro-go" data-dest="'+a.tab+'" data-anchor="'+a.anchor+'" data-vehicle="'+escapeHTML(a.vehicle)+'">Voir</button></div>').join('')+(alerts.length>25?'<p class="pro-note">'+(alerts.length-25)+' autres alertes : consulter le planning et les dépenses.</p>':''):'<p class="pro-note">Aucune action détectée dans les données chargées.</p>';
   document.getElementById('proFleet').innerHTML=rows.length?rows.map(r=>{
     const s=op.status.find(s=>s.vehicle.id===r.vehicle.id),next=s.until?'Retour : '+bookingHuman.format(new Date(s.until)):s.next?'Prochain départ : '+bookingHuman.format(new Date(s.next.start)):'Aucun prochain départ dans le planning';
     const occ=r.inconsistent?'À vérifier':pct(r.occupancy),width=r.inconsistent?0:Math.min(100,Math.max(0,(r.occupancy||0)*100));
@@ -4192,7 +4289,7 @@ document.addEventListener("click", (e) => {
 
   switch (act) {
     case "pro-refresh": void proInboxLoad(true);void mailFinanceLoad(true);proRender();break;
-    case "pro-go": {const t=actionEl.dataset.dest,a=actionEl.dataset.anchor;if(["dashboard","planning","depenses","details"].includes(t)){showTab(t);if(a)document.getElementById(a)?.scrollIntoView({block:"start"});}break;}
+    case "pro-go": {const t=actionEl.dataset.dest,a=actionEl.dataset.anchor;if(["dashboard","planning","depenses","details"].includes(t)){showTab(t);if(t==="depenses"&&db.vehicles.some(v=>v.id===actionEl.dataset.vehicle)){document.getElementById("depVehSelect").value=actionEl.dataset.vehicle;renderDepenses();}if(a)document.getElementById(a)?.scrollIntoView({block:"start"});}break;}
     case "mail-finance-refresh": void mailFinanceLoad(true); break;
     case "calendar-assist-toggle": calendarShowReviewed=!calendarShowReviewed; calendarAssistRender(); break;
     case "calendar-assist-confirm": calendarAssistConfirm(actionEl.dataset.taskKey,false); break;
@@ -4231,9 +4328,12 @@ document.addEventListener("click", (e) => {
     case "logout": logoutUser(); break;
     case "refresh-admin": loadAdminUsers(); break;
     case "delete-vehicle": deleteVehicle(actionEl.dataset.vehId); break;
-    case "add-alerte": addAlerteConfig(actionEl.dataset.vehId); break;
-    case "reset-alerte": resetAlerte(actionEl.dataset.vehId, actionEl.dataset.alId); break;
-    case "del-alerte": delAlerte(actionEl.dataset.vehId, actionEl.dataset.alId); break;
+    case "add-alerte": maintenanceOpen("rule",actionEl.dataset.vehId); break;
+    case "maintenance-edit": maintenanceOpen("rule",actionEl.dataset.vehId,actionEl.dataset.alId);break;
+    case "maintenance-reading": maintenanceOpen("reading",actionEl.dataset.vehId);break;
+    case "maintenance-close": maintenanceClose();break;
+    case "reset-alerte": maintenanceOpen("complete",actionEl.dataset.vehId,actionEl.dataset.alId); break;
+    case "del-alerte": maintenanceDelete(actionEl.dataset.vehId,actionEl.dataset.alId); break;
     case "add-entretien": addEntretien(actionEl.dataset.vehId); break;
     case "add-immo": addImmobilisation(actionEl.dataset.vehId); break;
     case "edit-immo": editImmobilisation(actionEl.dataset.vehId, actionEl.dataset.immoId); break;

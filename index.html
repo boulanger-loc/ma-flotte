@@ -217,6 +217,19 @@
   .history-bar::after{content:"";position:absolute;left:50%;height:100%;border-left:1px solid #81909b}
   .history-bar i{position:absolute;height:100%;border-radius:2px;display:block}
   .profit-km-note{font-size:.84rem;color:var(--muted);margin:6px 0}
+  .acq-form{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:12px;margin:12px 0}
+  .acq-form fieldset{border:1px solid var(--border);min-width:0;border-radius:8px;padding:12px}
+  .acq-form legend{font-weight:700;color:var(--primary);padding:0 6px;font-size:.95rem}
+  .acq-inputs{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+  .acq-inputs label{display:flex;flex-direction:column;justify-content:space-between;font-size:.875rem;gap:4px;line-height:1.35;font-weight:600}
+  .acq-inputs input{width:100%;min-width:0;font:inherit;border:1px solid var(--border);border-radius:6px;padding:8px;background:#fff}
+  .acq-inputs input:invalid{border-color:#c44747}
+  .acq-table{min-width:650px}
+  .acq-table td,.acq-table th{font-size:.875rem;white-space:nowrap;text-align:right}
+  .acq-table td:first-child,.acq-table th:first-child{text-align:left}
+  .acq-table tr.acq-central td{background:#edf4fb;font-weight:600}
+  #acqError{color:#b42318}
+  #acqOutput[hidden]{display:none}
   .profit-reserved{border-top:1px solid var(--border);padding-top:10px;margin-top:8px;color:#2457a5;font-size:.9rem}
   @media(max-width:600px){.profit-controls{width:100%}.profit-controls label{flex:1;min-width:130px}.profit-vehicle{padding:10px}}
 
@@ -672,6 +685,38 @@
       <p class="pro-note">Résultat d’exploitation enregistré, hors gains réservés. Les mois futurs peuvent déjà inclure des charges fixes. * Km partiels : ratios masqués.</p>
       <div class="history-legend"><span><i class="history-positive"></i> Résultat positif</span><span><i class="history-negative"></i> Résultat négatif</span></div>
       <div class="table-wrap"><table id="profitHistoryTable" class="profit-history-table"></table></div>
+    </div>
+    <div class="card" id="acquisitionPanel">
+      <div class="pro-header"><div><h3>Simulateur d’acquisition</h3><span class="pro-note">Hypothèses modifiables · aucun enregistrement dans la flotte</span></div><button type="button" class="btn btn-outline" id="acqReset">Réinitialiser l’exemple</button></div>
+      <p class="pro-note">Estimez les flux d’une voiture achetée comptant. Les valeurs préremplies sont fictives ; ce n’est ni une prévision garantie ni un conseil d’achat.</p>
+      <form id="acqForm" class="acq-form" autocomplete="off">
+        <fieldset><legend>Acquisition et revente</legend><div class="acq-inputs">
+          <label>Prix d’achat (€)<input name="purchase" type="number" min="0" max="1000000" step="0.01" value="6000" required></label>
+          <label>Frais initiaux (€)<input name="setup" type="number" min="0" max="1000000" step="0.01" value="300" required></label>
+          <label>Durée de détention (mois)<input name="horizon" type="number" min="1" max="120" step="1" value="36" required></label>
+          <label>Revente estimée à terme (€)<input name="resale" type="number" min="0" max="1000000" step="0.01" value="3000" required></label>
+        </div></fieldset>
+        <fieldset><legend>Activité moyenne mensuelle</legend><div class="acq-inputs">
+          <label>Gain hôte net de frais plateforme / jour (€)<input name="daily" type="number" min="0" max="10000" step="0.01" value="25" required></label>
+          <label>Jours disponibles / mois<input name="available" type="number" min="0" max="31" step="0.1" value="30" required></label>
+          <label>Taux d’occupation (%)<input name="occupancy" type="number" min="0" max="100" step="1" value="60" required></label>
+          <label>Charges variables / jour loué (€)<input name="variable" type="number" min="0" max="10000" step="0.01" value="3" required></label>
+        </div></fieldset>
+        <fieldset><legend>Charges et provisions / mois</legend><div class="acq-inputs">
+          <label>Assurance (€)<input name="insurance" type="number" min="0" max="100000" step="0.01" value="50" required></label>
+          <label>Boîtier, logiciels (€)<input name="subscription" type="number" min="0" max="100000" step="0.01" value="14" required></label>
+          <label>Provision entretien / réparations (€)<input name="maintenance" type="number" min="0" max="100000" step="0.01" value="60" required></label>
+          <label>Autres charges fixes (€)<input name="other" type="number" min="0" max="100000" step="0.01" value="10" required></label>
+        </div></fieldset>
+      </form>
+      <p id="acqError" class="pro-note" role="status"></p>
+      <div id="acqOutput" aria-live="polite">
+        <div id="acqKpis" class="profit-kpis"></div>
+        <h4>Comparaison des scénarios (occupation ± 15 points)</h4>
+        <div class="table-wrap"><table id="acqScenarios" class="acq-table"></table></div>
+        <p id="acqBreakEven" class="pro-note"></p>
+      </div>
+      <p class="pro-note">Hypothèse constante sur toute la durée, hors impôts, cotisations, financement, inflation et imprévus non provisionnés. La revente est estimée et intervient uniquement à la fin ; le délai de récupération de la mise l’exclut. Les jours loués peuvent être fractionnaires car il s’agit d’une moyenne.</p>
     </div>
     <div class="card">
       <h3>Scénario annuel achat / revente</h3>
@@ -3291,7 +3336,46 @@ function renderProfitability(){
 }
 document.getElementById('profitMonth').addEventListener('change',e=>{profitMonth=e.target.value;renderProfitability();});
 document.getElementById('profitSort').addEventListener('change',e=>{profitSort=e.target.value;renderProfitability();});
+// Pure, non-persistent acquisition simulator; never writes to the fleet.
+const acqLimits={purchase:[0,1000000],setup:[0,1000000],horizon:[1,120],resale:[0,1000000],daily:[0,10000],available:[0,31],occupancy:[0,100],variable:[0,10000],insurance:[0,100000],subscription:[0,100000],maintenance:[0,100000],other:[0,100000]};
+function acqCalculate(input){
+  if(!input||Object.entries(acqLimits).some(([k,[lo,hi]])=>typeof input[k]!=='number'||!Number.isFinite(input[k])||input[k]<lo||input[k]>hi)||!Number.isInteger(input.horizon))return null;
+  const round=n=>Math.round((n+Number.EPSILON)*100)/100;
+  const investment=round(input.purchase+input.setup),fixed=round(input.insurance+input.subscription+input.maintenance+input.other);
+  const contribution=round(input.daily-input.variable);
+  const scenario=occupancy=>{
+    const rented=input.available*occupancy/100,ca=round(rented*input.daily),variable=round(rented*input.variable);
+    const charges=round(fixed+variable),net=round(ca-charges);
+    const horizonNet=round(net*input.horizon),endBalance=round(horizonNet+input.resale-investment);
+    return {occupancy,rented,ca,charges,net,annual:round(net*12),endBalance,
+      payback:investment===0?0:net>0?Math.ceil(investment/net):null};
+  };
+  const base=scenario(input.occupancy),low=scenario(Math.max(0,input.occupancy-15)),high=scenario(Math.min(100,input.occupancy+15));
+  const breakDays=fixed===0?0:contribution>0?fixed/contribution:null;
+  const breakOccupancy=breakDays!==null&&input.available>0?breakDays/input.available*100:null;
+  return {investment,fixed,contribution,base,low,high,breakDays,breakOccupancy,horizon:input.horizon};
+}
+function renderAcquisition(){
+  const form=document.getElementById('acqForm'),out=document.getElementById('acqOutput'),error=document.getElementById('acqError');
+  if(!form||!out)return;
+  const input={};for(const k of Object.keys(acqLimits))input[k]=form.elements.namedItem(k).valueAsNumber;
+  const r=form.checkValidity()?acqCalculate(input):null;
+  out.hidden=!r;error.textContent=r?'':'Renseignez tous les champs avec une valeur valide.';
+  if(!r)return;
+  const euro=n=>escapeHTML(fmtEur(n)),number=(n,d=1)=>escapeHTML(new Intl.NumberFormat('fr-FR',{maximumFractionDigits:d}).format(n));
+  const pay=s=>s.payback===null?'Non atteint':s.payback===0?'Sans mise initiale':number(s.payback,0)+' mois'+(s.payback>r.horizon?' (hors horizon)':'');
+  const kpi=(title,val,style='')=>'<div class="pro-kpi '+style+'"><span>'+title+'</span><strong>'+val+'</strong></div>';
+  document.getElementById('acqKpis').innerHTML=[kpi('Mise initiale',euro(r.investment)),kpi('Revenus / mois',euro(r.base.ca)),kpi('Charges / mois',euro(r.base.charges)),kpi('Flux estimé / mois',euro(r.base.net),r.base.net<0?'negative':'positive'),kpi('Mise récupérée (hors revente)',pay(r.base)),kpi('Solde après revente à '+r.horizon+' mois',euro(r.base.endBalance),r.base.endBalance<0?'negative':'positive')].join('');
+  document.getElementById('acqScenarios').innerHTML='<thead><tr><th>Scénario</th><th>Occupation</th><th>Jours loués / mois</th><th>Revenus / mois</th><th>Charges / mois</th><th>Flux / mois</th><th>Flux / an</th><th>Récupération mise</th><th>Solde à terme</th></tr></thead><tbody>'+[['Prudent',r.low],['Central',r.base],['Haut',r.high]].map(([label,s])=>'<tr'+(label==='Central'?' class="acq-central"':'')+'><td>'+label+'</td><td>'+number(s.occupancy)+' %</td><td>'+number(s.rented)+'</td><td>'+euro(s.ca)+'</td><td>'+euro(s.charges)+'</td><td>'+euro(s.net)+'</td><td>'+euro(s.annual)+'</td><td>'+pay(s)+'</td><td>'+euro(s.endBalance)+'</td></tr>').join('')+'</tbody>';
+  const b=document.getElementById('acqBreakEven');
+  b.textContent=r.fixed===0&&r.contribution>=0?'Pas de charges fixes à couvrir dans ce scénario.':r.contribution<=0?'Seuil d’équilibre non atteignable : le gain journalier ne couvre pas les charges variables.':input.available<=0?'Seuil d’équilibre non atteignable sans disponibilité.':r.breakOccupancy>100?'Seuil d’équilibre : '+number(r.breakDays)+' jours / mois, au-delà des disponibilités saisies.':'Seuil d’équilibre exploitation : environ '+number(r.breakDays)+' jours loués / mois ('+number(r.breakOccupancy)+' % d’occupation). Hors remboursement de la mise initiale.';
+}
+function resetAcquisition(){const form=document.getElementById('acqForm');if(form){form.reset();renderAcquisition();}}
+document.getElementById('acqForm').addEventListener('input',renderAcquisition);
+document.getElementById('acqForm').addEventListener('submit',e=>e.preventDefault());
+document.getElementById('acqReset').addEventListener('click',resetAcquisition);
 function renderRentabilite() {
+  renderAcquisition();
   renderProfitability();
   const year = db.year;
   const entIndex = buildEntretiensIndex();
@@ -3969,7 +4053,7 @@ function renderBookingPlanning(){
   document.getElementById('bookingList').innerHTML=visible.length?visible.map(r=>`<article class="booking-item ${ids.has(r.id)?'conflict':''} ${r.status==='cancelled'?'cancelled':''}"><div><span class="booking-label ${r.platform}">${escapeHTML(bookingSources[r.platform])}</span> <span class="badge ${ids.has(r.id)?'badge-danger':r.status==='cancelled'?'badge-warn':'badge-ok'}">${ids.has(r.id)?'Conflit':escapeHTML(bookingStatusText(r))}</span><strong>${escapeHTML(bookingVehicleLabel(r.vehicleId,r.vehicleLabel))}</strong><p>${escapeHTML(bookingHuman.format(new Date(r.start)))} – ${escapeHTML(bookingHuman.format(new Date(r.end)))}</p>${r.reference?`<p>Réf. ${escapeHTML(r.reference)}</p>`:''}${r.platform!=='manual'&&r.status==='confirmed'?`<p>Gain annoncé : ${escapeHTML(bookingGainDisplay(r.gainCents))}</p>`:''}</div><button class="btn btn-outline" data-action="booking-edit" data-booking-id="${escapeHTML(r.id)}">Modifier</button></article>`).join(''):'<p style="color:var(--muted);">Aucun créneau sur cette semaine.</p>';
 }
 function bookingNavigate(delta){bookingWeekStart=delta===0?bookingMonday(bookingToday()):bookingDatePlus(bookingWeekStart,delta*7);renderBookingPlanning();}
-function bookingReset(){if(typeof pushReset==="function")pushReset();maintenanceClose();proReset();bookingClose();bookingEmailClose();bookingInboxReset();mailFinanceReset();calendarAssistReset();bookingFilter='all';bookingWeekStart=bookingMonday(bookingToday());}
+function bookingReset(){if(typeof resetAcquisition==="function")resetAcquisition();if(typeof pushReset==="function")pushReset();maintenanceClose();proReset();bookingClose();bookingEmailClose();bookingInboxReset();mailFinanceReset();calendarAssistReset();bookingFilter='all';bookingWeekStart=bookingMonday(bookingToday());}
 document.getElementById('bookingForm').addEventListener('submit',bookingSave);
 document.getElementById('bookingForm').addEventListener('change',e=>{if(!['bookingAcknowledge','bookingEmailReviewConfirmed'].includes(e.target.id)){document.getElementById('bookingEmailReviewConfirmed').checked=false;document.getElementById('bookingAcknowledge').checked=false;document.getElementById('bookingConfirmConflict').style.display='none';bookingSetError('');}});
 

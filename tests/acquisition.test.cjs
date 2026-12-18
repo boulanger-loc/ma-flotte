@@ -1,0 +1,11 @@
+const {readFileSync}=require('node:fs'),vm=require('node:vm'),assert=require('node:assert/strict'),{test}=require('node:test');
+const h=readFileSync(__dirname+'/../index.html','utf8'),ctx=vm.createContext({});
+vm.runInContext(h.slice(h.indexOf('const acqLimits='),h.indexOf('function renderAcquisition()')),ctx);
+const example={purchase:6000,setup:300,horizon:36,resale:3000,daily:25,available:30,occupancy:60,variable:3,insurance:50,subscription:14,maintenance:60,other:10};
+test('initial cost, monthly cash flow, payback excludes resale and end balance',()=>{let x=ctx.acqCalculate(example);assert.equal(x.investment,6300);assert.equal(x.base.rented,18);assert.equal(x.base.ca,450);assert.equal(x.base.charges,188);assert.equal(x.base.net,262);assert.equal(x.base.payback,25);assert.equal(x.base.endBalance,6132);assert.equal(x.base.annual,3144);});
+test('scenarios capped at 0 and 100 percent',()=>{let a=ctx.acqCalculate({...example,occupancy:5}),b=ctx.acqCalculate({...example,occupancy:95});assert.equal(a.low.occupancy,0);assert.equal(b.high.occupancy,100);});
+test('negative and zero contribution, no payback',()=>{let x=ctx.acqCalculate({...example,daily:2});assert.equal(x.base.payback,null);assert.equal(x.breakDays,null);assert(x.base.net<0);});
+test('zero availability, net charges and impossible break-even',()=>{let x=ctx.acqCalculate({...example,available:0});assert.equal(x.base.ca,0);assert.equal(x.breakOccupancy,null);assert.equal(x.base.net,-134);});
+test('no startup cost or fixed charges',()=>{let x=ctx.acqCalculate({...example,purchase:0,setup:0,insurance:0,subscription:0,maintenance:0,other:0});assert.equal(x.base.payback,0);assert.equal(x.breakDays,0);});
+test('reject invalid, empty, fractional horizon and nonfinite numbers',()=>{for(const bad of [{daily:NaN},{available:32},{occupancy:-1},{horizon:3.5},{purchase:Infinity},{other:'0'},{}]){const x=Object.keys(bad).length?{...example,...bad}:bad;assert.equal(ctx.acqCalculate(x),null);}});
+test('resale affects only end balance, break-even stays independent of investment',()=>{let a=ctx.acqCalculate(example),b=ctx.acqCalculate({...example,resale:7000});assert.equal(a.base.payback,b.base.payback);assert.equal(b.base.endBalance-a.base.endBalance,4000);assert.equal(a.breakDays,b.breakDays);});

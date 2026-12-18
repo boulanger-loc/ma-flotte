@@ -612,6 +612,13 @@ button,input,select,textarea{font-family:inherit}input,select,textarea{max-width
       <p class="pro-note">Sur Android, ouvrez le site dans Chrome. Sur iPhone (iOS 16.4 ou plus récent), ajoutez-le à l’écran d’accueil depuis Safari et ouvrez l’icône. Autorisez les notifications uniquement sur votre appareil personnel.</p>
       <div class="push-actions" style="margin:12px 0"><label class="pro-note">Nom de cet appareil <input id="pushLabel" maxlength="60" placeholder="Ex. Samsung, iPhone"></label><button id="pushEnable" class="btn btn-primary" data-action="push-enable" disabled>Activer sur cet appareil</button><button id="pushTest" class="btn btn-outline" data-action="push-test" disabled>Envoyer le test</button></div>
       <p id="pushMessage" role="status" class="pro-note"></p><div id="pushDeviceList"></div>
+      <div style="border-top:1px solid var(--border,#dbe4ee);margin-top:14px;padding-top:12px">
+        <h4 style="margin:0 0 6px">Diagnostic sur cet appareil</h4>
+        <p id="pushLocalInfo" class="pro-note"></p>
+        <button id="pushLocalTest" type="button" class="btn btn-outline" data-action="push-local-test">Tester sans serveur</button>
+        <p id="pushLocalStatus" role="status" class="pro-note" style="margin-top:8px"></p>
+        <p class="pro-note">Si le test local apparaît, mais pas le test à distance, le problème concerne la réception push. Si aucun test n’apparaît, vérifiez les notifications de Chrome ou de Flotte TEST dans les paramètres Android, puis le mode Ne pas déranger.</p>
+      </div>
       <p class="pro-note">Les alertes automatiques démarrent uniquement après confirmation du test reçu. Le téléphone peut masquer ou retarder les notifications. Aucun nom de locataire ni montant n’est envoyé dans la notification.</p>
     </div>
     <div id="dashAlerts" class="alert-banner"></div>

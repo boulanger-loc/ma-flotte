@@ -14,14 +14,25 @@ async function pushCall(c,payload){
 }
 function pushKey(s){const x=atob(s.replace(/-/g,'+').replace(/_/g,'/')+'='.repeat((4-s.length%4)%4));return Uint8Array.from(x,c=>c.charCodeAt(0));}
 async function pushId(sub){if(!sub)return null;return Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(sub.endpoint)))).map(n=>n.toString(16).padStart(2,'0')).join('');}
+function pushPermission(c){return c.supported?Notification.permission:'unsupported';}
+function pushStatus(c){
+  if(!c.supported)return 'Notifications indisponibles ici. Sur Android, ouvrez le site dans Chrome ; sur iPhone, ouvrez son icône installée depuis Safari.';
+  const device=(c.devices||[]).find(d=>d.id===c.currentId);
+  if(device?.last_status==='expired')return 'Abonnement expiré : cliquez sur Réinitialiser cet appareil, puis activez-le de nouveau.';
+  if(pushPermission(c)==='denied')return 'Notifications bloquées : autorisez-les dans les réglages du site et du téléphone, puis actualisez.';
+  if(!device)return 'Cet appareil n’est pas inscrit. Activez les notifications et acceptez la demande du navigateur.';
+  if(device.automatic_since)return 'Alertes automatiques actives sur cet appareil.';
+  if(device.last_test_at)return 'Si vous avez reçu le test, confirmez sa réception pour activer les alertes automatiques.';
+  return 'Envoyez un test puis confirmez uniquement après réception.';
+}
 function pushRender(c){
   if(!pushValid(c))return;
   const p=pushEl('pushPanel');p.hidden=false;
   const list=pushEl('pushDeviceList'),current=c.currentId,devices=c.devices||[],thisDevice=devices.find(d=>d.id===current);
-  pushEl('pushEnable').disabled=pushBusy||!c.reg||!c.publicKey||!c.supported||!!thisDevice;
-  pushEl('pushTest').disabled=pushBusy||!thisDevice;
+  pushEl('pushEnable').disabled=pushBusy||!c.reg||!c.publicKey||!c.supported||!!thisDevice||pushPermission(c)==='denied';
+  pushEl('pushTest').disabled=pushBusy||!thisDevice||thisDevice.last_status==='expired'||pushPermission(c)==='denied';
   pushEl('pushLabel').disabled=pushBusy||!!thisDevice;
-  const button=pushEl('pushEnable');button.textContent=thisDevice?'Cet appareil est inscrit':'Activer sur cet appareil';
+  const button=pushEl('pushEnable');button.textContent=pushBusy?'Veuillez patienter…':thisDevice?.last_status==='expired'?'Abonnement expiré':thisDevice?'Cet appareil est inscrit':'Activer sur cet appareil';
   const emp=pushEl('pushService');emp.textContent=c.lastTick?'Dernière vérification serveur : '+new Date(c.lastTick).toLocaleString('fr-FR',{timeZone:'Europe/Paris'}):'Vérification serveur en attente.';
   list.replaceChildren();
   if(!devices.length){const p=document.createElement('p');p.className='pro-note';p.textContent='Aucun appareil inscrit.';list.append(p);}
@@ -32,11 +43,11 @@ function pushRender(c){
     const status={accepted:'Envoi accepté par le service push',failed:'Dernier envoi échoué',expired:'Abonnement expiré',registered:'En attente du test'};
     meta.textContent=(d.automatic_since?'Alertes automatiques actives':'Alertes automatiques en pause')+' · '+(status[d.last_status]||'État inconnu');meta.className='pro-note';body.append(strong,meta);row.append(body);
     const actions=document.createElement('div');actions.className='push-actions';
-    if(d.id===current&&d.last_test_at&&!d.automatic_since){
+    if(d.id===current&&d.last_test_at&&!d.automatic_since&&d.last_status!=='expired'&&pushPermission(c)!=='denied'){
       const b=document.createElement('button');b.type='button';b.className='btn btn-primary';b.textContent='Test reçu : activer les alertes';b.dataset.action='push-auto-on';b.dataset.pushId=d.id;b.disabled=pushBusy;actions.append(b);
     }
     if(d.automatic_since){const b=document.createElement('button');b.type='button';b.className='btn btn-outline';b.textContent='Mettre en pause';b.dataset.action='push-auto-off';b.dataset.pushId=d.id;b.disabled=pushBusy;actions.append(b);}
-    const b=document.createElement('button');b.type='button';b.className='btn btn-outline';b.textContent='Désinscrire';b.dataset.action='push-revoke';b.dataset.pushId=d.id;b.disabled=pushBusy;actions.append(b);row.append(actions);list.append(row);
+    const b=document.createElement('button');b.type='button';b.className='btn btn-outline';b.textContent=d.last_status==='expired'?(d.id===current?'Réinitialiser cet appareil':'Retirer l’abonnement expiré'):'Désinscrire';b.dataset.action='push-revoke';b.dataset.pushId=d.id;b.disabled=pushBusy;actions.append(b);row.append(actions);list.append(row);
   }
 }
 async function pushPanelRefresh(force=false){
@@ -45,22 +56,24 @@ async function pushPanelRefresh(force=false){
   const c=pushCtx;if(pushBusy||(!force&&Date.now()-c.last<30000))return;
   pushBusy=true;pushRender(c);
   try{
-    if(!c.supported){pushMsg('Les notifications Web Push ne sont pas disponibles ici. Sur iPhone, ajoutez le site à l’écran d’accueil depuis Safari, puis ouvrez son icône.');return;}
+    if(!c.supported){pushMsg(pushStatus(c));return;}
+    if(force||!c.reg)pushMsg('Vérification des notifications en cours…');
     const conf=await pushCall(c,{action:'config'});c.publicKey=conf.publicKey;c.lastTick=conf.lastTick;
     if(!c.reg){const reg=await navigator.serviceWorker.register('/push-sw.js',{scope:'/'});if(reg.scope!==location.origin+'/')throw Error('Portée du service worker incorrecte.');
       c.reg=await Promise.race([navigator.serviceWorker.ready,new Promise((_,reject)=>setTimeout(()=>reject(Error('Service worker non prêt.')),8000))]);}
     c.sub=await c.reg.pushManager.getSubscription();c.currentId=await pushId(c.sub);
     c.devices=(await pushCall(c,{action:'list'})).devices;
-    pushMsg(Notification.permission==='denied'?'Notifications refusées dans les réglages du navigateur.':c.devices.some(d=>d.id===c.currentId)?'Envoyez un test puis confirmez uniquement après réception.':'L’inscription nécessite une autorisation du téléphone.');
+    pushMsg(pushStatus(c));
   }catch(e){if(pushValid(c))pushMsg(e.message||'Impossible de préparer les notifications.');}
   finally{if(pushValid(c)){pushBusy=false;c.last=Date.now();pushRender(c);}}
 }
 async function pushAction(action,id){
-  const c=pushCtx;if(!pushValid(c)||pushBusy)return;
+  const c=pushCtx;if(!pushValid(c)){pushMsg('Connectez-vous puis actualisez les notifications.');return;}if(pushBusy){pushMsg('Une vérification est en cours. Patientez quelques secondes.');return;}
   pushBusy=true;pushRender(c);
   try{
     if(action==='push-enable'){
-      if(!c.reg||!c.publicKey)throw Error('Service worker non prêt.');
+      if(!c.reg||!c.publicKey)throw Error('Notifications non prêtes. Cliquez sur Actualiser.');
+      if(pushPermission(c)==='denied')throw Error('Notifications bloquées. Autorisez-les dans les réglages du navigateur.');
       // Subscribe from the real button gesture; browser owns permission prompt.
       let sub=c.sub;
       if(!sub)sub=await c.reg.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:pushKey(c.publicKey)});
@@ -69,14 +82,16 @@ async function pushAction(action,id){
       const x=await pushCall(c,{action:'register',subscription:sub.toJSON(),label});c.sub=sub;c.currentId=x.id;
       pushMsg('Appareil inscrit. Envoyez une notification TEST.');
     }else if(action==='push-test'){
+      if(c.devices.find(d=>d.id===c.currentId)?.last_status==='expired')throw Error('Réinitialisez cet appareil avant de renvoyer un test.');
       const x=await pushCall(c,{action:'test',id:c.currentId});
       pushMsg(x.status==='accepted'?'Envoi accepté. Vérifiez la notification sur le téléphone.':x.status==='duplicate'?'Un test a déjà été tenté cette minute. Attendez une minute.':'Le test a échoué ou l’abonnement a expiré.');
     }else if(action==='push-revoke'){
       if(!confirm('Désinscrire cet appareil des notifications TEST ?'))return;
       await pushCall(c,{action:'revoke',id});
       if(id===c.currentId){const sub=await c.reg?.pushManager.getSubscription();if(sub)await sub.unsubscribe();c.currentId=null;c.sub=null;}
-      pushMsg('Appareil désinscrit.');
+      pushMsg('Appareil désinscrit. Pour le réactiver, cliquez sur Activer sur cet appareil.');
     }else if(action==='push-auto-on'){
+      if(c.devices.find(d=>d.id===id)?.last_status==='expired')throw Error('Réinitialisez cet appareil et recevez un nouveau test.');
       if(!confirm('Confirmez-vous avoir reçu la notification TEST sur cet appareil ?'))return;
       await pushCall(c,{action:'automatic',id,enabled:true,confirmed:true});pushMsg('Alertes automatiques activées sur cet appareil.');
     }else if(action==='push-auto-off'){

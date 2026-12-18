@@ -154,11 +154,18 @@ function extractEvent(sender,subject,body,received){
     const m=subject.match(/^Virement de (.+) effectué$/i);event.kind='payout';event.reference=null;event.plate=null;event.model=null;event.start=null;event.end=null;event.amount=m?parseEuro(m[1]):null;return event;
   }
   if(platform==='getaround'&&/^prix de votre location ajuste/.test(s)){
-    // Only the explicit signed adjustment before the refund summary. Never treat a refund as income.
-    const amounts=lines.filter(x=>/^[+-]/.test(x)).map(parseEuro).filter(x=>x!==null);
+    // Only a unique signed adjustment before the settlement summary, even when
+    // the amount follows a description or percentage in the same table cell.
+    // The refund/payment summary is not a second transaction.
+    const amounts=[];
+    for(const line of lines){
+      if(/^(?:montant (?:rembourse|verse|facture|preleve)|total (?:rembourse|verse|facture|preleve)|remboursement (?:au|du)|vous (?:recevrez|serez rembourse))/i.test(mailFold(line)))break;
+      const m=line.match(/(?:^|\s)([+-]\s*\d+(?:[ \u00a0\u202f]\d{3})*[,.]\d{2}\s*(?:€|EUR)\.?)$/i);
+      if(m){const cents=parseEuro(m[1]);if(cents!==null)amounts.push(cents);}
+    }
     event.kind='adjustment';event.amount=amounts.length===1?amounts[0]:null;return event;
   }
-  if(platform==='getaround'&&/^location\s+#?\d+\s+terminee\b/.test(s)){event.kind='completed';return event;}
+  if(platform==='getaround'&&(/^location\s+#?\d+\s+terminee\b/.test(s)||[s,...lines.slice(0,8).map(mailFold)].some(x=>/^la location de .+ est terminee[.!]?$/.test(x)))){event.kind='completed';return event;}
   if(/\b(?:prolongee?|prolongation|modifiee?|modification|updated|extended)\b/.test(s)&&/\b(?:location|voyage|reservation|trip|booking)\b/.test(s)){event.kind='changed';event.amount=p.gainCents;return event;}
   if(p.status&&p.platform===platform){event.kind=p.status;event.amount=p.gainCents;return event;}
   return null;

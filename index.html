@@ -395,6 +395,14 @@
 @media(max-width:1050px){.maintenance-summary{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:650px){.maintenance-rule{grid-template-columns:1fr}.maintenance-rule .maintenance-buttons{flex-direction:row;justify-content:flex-start}.maintenance-form-grid{grid-template-columns:1fr}#maintenanceDialog{padding:14px}}
 </style>
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="apple-touch-icon" href="/push-icon-192.png">
+<style>
+#pushPanel[hidden]{display:none}
+#pushPanel .push-actions{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.push-device{display:flex;justify-content:space-between;align-items:center;gap:10px;border:1px solid var(--border);padding:10px;border-radius:8px;margin:8px 0;flex-wrap:wrap}
+#pushLabel{padding:9px;border:1px solid var(--border);border-radius:8px;font-size:.95rem;max-width:180px}
+</style>
 </head>
 <body>
 
@@ -475,8 +483,15 @@
       <div class="pro-kpis" id="proKpis"></div>
       <div class="pro-grid">
         <section class="pro-panel"><h3>Véhicules et rentabilité</h3><p class="pro-note">Montants de la période choisie · états selon le planning interne actuel, sans confirmation des plateformes.</p><div class="pro-activity" id="proActivity"></div><div class="pro-fleet" id="proFleet"></div></section>
-        <section class="pro-panel"><div class="pro-header"><h3>Centre de notifications</h3><button class="btn btn-outline" data-action="pro-refresh">Actualiser</button></div><p class="pro-note" style="margin-bottom:10px">Alertes actualisées toutes les 30 s à l’écran · pas de notification push.</p><div id="proActions" role="status"></div></section>
+        <section class="pro-panel"><div class="pro-header"><h3>Centre de notifications</h3><button class="btn btn-outline" data-action="pro-refresh">Actualiser</button></div><p class="pro-note" style="margin-bottom:10px">Alertes actualisées toutes les 30 s à l’écran. Activez les notifications téléphone ci-dessous.</p><div id="proActions" role="status"></div></section>
       </div>
+    </div>
+    <div class="card" id="pushPanel" hidden>
+      <div class="pro-header"><div><h3>Notifications sur téléphone — TEST</h3><span class="pro-note" id="pushService"></span></div><button class="btn btn-outline" data-action="push-refresh">Actualiser</button></div>
+      <p class="pro-note">Sur Android, ouvrez le site dans Chrome. Sur iPhone (iOS 16.4 ou plus récent), ajoutez-le à l’écran d’accueil depuis Safari et ouvrez l’icône. Autorisez les notifications uniquement sur votre appareil personnel.</p>
+      <div class="push-actions" style="margin:12px 0"><label class="pro-note">Nom de cet appareil <input id="pushLabel" maxlength="60" placeholder="Ex. Samsung, iPhone"></label><button id="pushEnable" class="btn btn-primary" data-action="push-enable" disabled>Activer sur cet appareil</button><button id="pushTest" class="btn btn-outline" data-action="push-test" disabled>Envoyer le test</button></div>
+      <p id="pushMessage" role="status" class="pro-note"></p><div id="pushDeviceList"></div>
+      <p class="pro-note">Les alertes automatiques démarrent uniquement après confirmation du test reçu. Le téléphone peut masquer ou retarder les notifications. Aucun nom de locataire ni montant n’est envoyé dans la notification.</p>
     </div>
     <div id="dashAlerts" class="alert-banner"></div>
     <div id="calendarDashboardAlert" class="booking-alert" hidden></div>
@@ -2321,7 +2336,7 @@ function renderActiveView(forceCurrent = false) {
 
   renderAlerts();
   if (activeTabId === "dashboard" || activeTabId === "details") void mailFinanceLoad();
-  if(activeTabId==="dashboard"){proRender();void proInboxLoad();}
+  if(activeTabId==="dashboard"){proRender();void proInboxLoad();if(typeof pushPanelRefresh==="function")void pushPanelRefresh();}
 
   if (activeTabId === "planning") { renderBookingPlanning(); }
   else if (activeTabId === "dashboard" && (forceCurrent || dirtyTabs.has("dashboard"))) {
@@ -3777,7 +3792,7 @@ function renderBookingPlanning(){
   document.getElementById('bookingList').innerHTML=visible.length?visible.map(r=>`<article class="booking-item ${ids.has(r.id)?'conflict':''} ${r.status==='cancelled'?'cancelled':''}"><div><span class="booking-label ${r.platform}">${escapeHTML(bookingSources[r.platform])}</span> <span class="badge ${ids.has(r.id)?'badge-danger':r.status==='cancelled'?'badge-warn':'badge-ok'}">${ids.has(r.id)?'Conflit':escapeHTML(bookingStatusText(r))}</span><strong>${escapeHTML(bookingVehicleLabel(r.vehicleId,r.vehicleLabel))}</strong><p>${escapeHTML(bookingHuman.format(new Date(r.start)))} – ${escapeHTML(bookingHuman.format(new Date(r.end)))}</p>${r.reference?`<p>Réf. ${escapeHTML(r.reference)}</p>`:''}${r.platform!=='manual'&&r.status==='confirmed'?`<p>Gain annoncé : ${escapeHTML(bookingGainDisplay(r.gainCents))}</p>`:''}</div><button class="btn btn-outline" data-action="booking-edit" data-booking-id="${escapeHTML(r.id)}">Modifier</button></article>`).join(''):'<p style="color:var(--muted);">Aucun créneau sur cette semaine.</p>';
 }
 function bookingNavigate(delta){bookingWeekStart=delta===0?bookingMonday(bookingToday()):bookingDatePlus(bookingWeekStart,delta*7);renderBookingPlanning();}
-function bookingReset(){maintenanceClose();proReset();bookingClose();bookingEmailClose();bookingInboxReset();mailFinanceReset();calendarAssistReset();bookingFilter='all';bookingWeekStart=bookingMonday(bookingToday());}
+function bookingReset(){if(typeof pushReset==="function")pushReset();maintenanceClose();proReset();bookingClose();bookingEmailClose();bookingInboxReset();mailFinanceReset();calendarAssistReset();bookingFilter='all';bookingWeekStart=bookingMonday(bookingToday());}
 document.getElementById('bookingForm').addEventListener('submit',bookingSave);
 document.getElementById('bookingForm').addEventListener('change',e=>{if(!['bookingAcknowledge','bookingEmailReviewConfirmed'].includes(e.target.id)){document.getElementById('bookingEmailReviewConfirmed').checked=false;document.getElementById('bookingAcknowledge').checked=false;document.getElementById('bookingConfirmConflict').style.display='none';bookingSetError('');}});
 
@@ -4384,5 +4399,6 @@ if (!sb) {
   showAuthModal("Connexion indisponible. Rechargez la page.");
 }
 </script>
+<script src="/push-client.js"></script>
 </body>
 </html>

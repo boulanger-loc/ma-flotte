@@ -291,6 +291,8 @@
   .booking-controls {display:flex;gap:8px;align-items:center;flex-wrap:wrap;}
   .booking-controls input,.booking-controls select,.booking-form input,.booking-form select {font-size:1rem;padding:10px;border:1px solid var(--border);border-radius:8px;background:#fff;min-width:0;max-width:100%;}
   .booking-week {font-size:1.03rem;font-weight:700;color:var(--primary);}
+  .mail-finance-kpis {display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin:12px 0;}
+  @media(max-width:950px){.mail-finance-kpis{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;}}
   .booking-stats {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin:12px 0;}
   .booking-stat {padding:15px;background:white;border:1px solid var(--border);border-radius:10px;display:grid;gap:6px;}
   .booking-stat strong {font-size:1.65rem;color:var(--primary);}
@@ -413,6 +415,12 @@
     <div id="calendarDashboardAlert" class="booking-alert" hidden></div>
     <div class="kpi-grid" id="dashKpis"></div>
 
+    <div class="card" id="mailFinanceDashboard">
+      <div class="booking-toolbar"><h3 style="margin:0;">Suivi financier Gmail</h3><div class="booking-controls"><button class="btn btn-outline" data-action="mail-finance-refresh">Actualiser</button><button class="btn btn-outline" data-tab="details">Voir le journal</button></div></div>
+      <p id="mailFinanceHealth" role="status" style="margin:10px 0;font-size:.9rem;"></p>
+      <div id="mailFinanceSummary" aria-live="polite"></div>
+      <p style="font-size:.87rem;color:var(--muted);">Les virements signalés sont séparés du CA enregistré et des gains réservés. Aucun montant de ce journal n’est ajouté automatiquement à la comptabilité.</p>
+    </div>
     <div id="dashMainContent">
       <div class="charts-grid">
         <div class="card" style="margin-bottom:0;">
@@ -501,6 +509,22 @@
       <div class="details-scroll-box" id="detailsScrollBox">
         <table id="detailsTable"></table>
       </div>
+    </div>
+    <div class="card" id="mailFinanceDetail">
+      <div class="booking-toolbar"><h3 style="margin:0;">Virements par mois de réception</h3><button class="btn btn-outline" data-action="mail-finance-refresh">Actualiser</button></div>
+      <p style="font-size:.87rem;color:var(--muted);margin:10px 0;">Montants signalés par e-mail, hors doublons possibles. Un virement peut regrouper plusieurs véhicules ; il n’est pas ventilé sans justificatif et ne remplace pas le CA enregistré.</p>
+      <div class="table-wrap"><table id="mailFinanceMonthly"></table></div>
+    </div>
+    <div class="card">
+      <div class="booking-toolbar"><h3 style="margin:0;">Journal Gmail</h3><button class="btn btn-outline" data-action="mail-finance-refresh">Actualiser</button></div>
+      <p style="font-size:.87rem;color:var(--muted);margin:10px 0;">Les filtres ci-dessous sont propres au journal. Les ajustements et fins de location restent à vérifier, et les rapprochements d’imports sont indicatifs.</p>
+      <div class="filter-bar">
+        <label>Mois du message <select id="mailFinanceMonth"><option value="all">Tous les mois</option><option value="1">Janvier</option><option value="2">Février</option><option value="3">Mars</option><option value="4">Avril</option><option value="5">Mai</option><option value="6">Juin</option><option value="7">Juillet</option><option value="8">Août</option><option value="9">Septembre</option><option value="10">Octobre</option><option value="11">Novembre</option><option value="12">Décembre</option></select></label>
+        <label>Plateforme <select id="mailFinancePlatform"><option value="all">Toutes</option><option value="turo">Turo</option><option value="getaround">Getaround</option></select></label>
+        <label>Type <select id="mailFinanceKind"><option value="all">Tous</option><option value="payout">Virements</option><option value="adjustment">Ajustements</option><option value="completed">Fins de location</option><option value="confirmed">Réservations</option><option value="changed">Modifications</option><option value="cancelled">Annulations</option></select></label>
+      </div>
+      <p id="mailFinanceInfo" role="status" style="margin:10px 0;font-size:.87rem;color:var(--muted);"></p>
+      <div id="mailFinanceRows" class="booking-list"></div>
     </div>
   </section>
 
@@ -2179,6 +2203,7 @@ function renderActiveView(forceCurrent = false) {
   if (yearEl) yearEl.value = String(db.year);
 
   renderAlerts();
+  if (activeTabId === "dashboard" || activeTabId === "details") void mailFinanceLoad();
 
   if (activeTabId === "planning") { renderBookingPlanning(); }
   else if (activeTabId === "dashboard" && (forceCurrent || dirtyTabs.has("dashboard"))) {
@@ -3607,7 +3632,7 @@ function renderBookingPlanning(){
   document.getElementById('bookingList').innerHTML=visible.length?visible.map(r=>`<article class="booking-item ${ids.has(r.id)?'conflict':''} ${r.status==='cancelled'?'cancelled':''}"><div><span class="booking-label ${r.platform}">${escapeHTML(bookingSources[r.platform])}</span> <span class="badge ${ids.has(r.id)?'badge-danger':r.status==='cancelled'?'badge-warn':'badge-ok'}">${ids.has(r.id)?'Conflit':escapeHTML(bookingStatusText(r))}</span><strong>${escapeHTML(bookingVehicleLabel(r.vehicleId,r.vehicleLabel))}</strong><p>${escapeHTML(bookingHuman.format(new Date(r.start)))} – ${escapeHTML(bookingHuman.format(new Date(r.end)))}</p>${r.reference?`<p>Réf. ${escapeHTML(r.reference)}</p>`:''}${r.platform!=='manual'&&r.status==='confirmed'?`<p>Gain annoncé : ${escapeHTML(bookingGainDisplay(r.gainCents))}</p>`:''}</div><button class="btn btn-outline" data-action="booking-edit" data-booking-id="${escapeHTML(r.id)}">Modifier</button></article>`).join(''):'<p style="color:var(--muted);">Aucun créneau sur cette semaine.</p>';
 }
 function bookingNavigate(delta){bookingWeekStart=delta===0?bookingMonday(bookingToday()):bookingDatePlus(bookingWeekStart,delta*7);renderBookingPlanning();}
-function bookingReset(){bookingClose();bookingEmailClose();bookingInboxReset();calendarAssistReset();bookingFilter='all';bookingWeekStart=bookingMonday(bookingToday());}
+function bookingReset(){bookingClose();bookingEmailClose();bookingInboxReset();mailFinanceReset();calendarAssistReset();bookingFilter='all';bookingWeekStart=bookingMonday(bookingToday());}
 document.getElementById('bookingForm').addEventListener('submit',bookingSave);
 document.getElementById('bookingForm').addEventListener('change',e=>{if(!['bookingAcknowledge','bookingEmailReviewConfirmed'].includes(e.target.id)){document.getElementById('bookingEmailReviewConfirmed').checked=false;document.getElementById('bookingAcknowledge').checked=false;document.getElementById('bookingConfirmConflict').style.display='none';bookingSetError('');}});
 
@@ -3896,6 +3921,113 @@ async function bookingInboxClass(id){
 // Refresh only while the planning is visible. No timer changes reservations.
 setInterval(()=>{if(activeTabId==='planning'&&!document.hidden)void bookingInboxLoad();},30000);
 
+// Gmail finance evidence: read only, never writes to the fleet's accounting data.
+const mailFinanceKinds=Object.freeze({confirmed:'Réservation',cancelled:'Annulation',changed:'Modification',completed:'Fin de location',adjustment:'Ajustement',payout:'Virement annoncé'});
+const mailFinanceDayFmt=new Intl.DateTimeFormat('fr-CA',{timeZone:'Europe/Paris',year:'numeric',month:'2-digit',day:'2-digit'});
+const mailFinanceTimeFmt=new Intl.DateTimeFormat('fr-FR',{timeZone:'Europe/Paris',dateStyle:'short',timeStyle:'short'});
+function mailFinanceDay(date){const d=new Date(date);if(!Number.isFinite(d.getTime()))return '';const p=Object.fromEntries(mailFinanceDayFmt.formatToParts(d).map(x=>[x.type,x.value]));return p.year+'-'+p.month+'-'+p.day;}
+function mailFinanceAmount(c){return Number.isSafeInteger(c)&&Math.abs(c)<=100000000?c:null;}
+function mailFinanceImportStatus(row,data){
+  if(!row.reference||!/^\d{3,20}$/.test(row.reference)||!['turo','getaround'].includes(row.platform))return 'unmatched';
+  const sep=row.platform==='turo'?'#':'|', prefix=row.reference+sep;
+  const source=row.platform==='turo'?'turo':'ga';
+  const years=data.imports?.[source]||{};
+  for(const entries of Object.values(years))for(const [id,entry] of Object.entries(entries||{})){
+    if(id.startsWith(prefix)&&entry?.key&&Object.hasOwn(data.mensuel||{},entry.key))return 'imported';
+  }
+  return 'unknown';
+}
+function mailFinanceVehicle(row,vehicles,reservations){
+  if(row.kind==='payout')return null; // A platform payout may cover many vehicles.
+  const ref=row.reference?reservations.filter(b=>b.platform===row.platform&&b.reference===row.reference):[];
+  if(ref.length>1)return null;
+  let candidates=row.plate?vehicles.filter(v=>mailPlate(v.immat)===row.plate):row.model?vehicles.filter(v=>mailFold(v.modele).trim()===mailFold(row.model).trim()):[];
+  if(row.plate&&candidates.length!==1)return null;
+  if(ref.length===1){const v=vehicles.find(x=>x.id===ref[0].vehicleId);if(!v||candidates.length&& !candidates.some(x=>x.id===v.id))return null;if(row.model&&!row.plate&&!candidates.length&&mailFold(v.modele).trim()!==mailFold(row.model).trim())return null;return v;}
+  return candidates.length===1?candidates[0]:null;
+}
+function mailFinanceAnalyze(rows){
+  const unique=new Map(),possible=new Map(),dupes=new Set(), months=Array.from({length:12},()=>({turo:0,getaround:0,count:0,unknown:0,ambiguous:0,adjustments:0,completed:0}));
+  for(const row of rows){if(!row||typeof row.message_key!=='string'||!row.message_key||unique.has(row.message_key))continue;unique.set(row.message_key,row);}
+  // Identical same-day announcements are ambiguous even with different Gmail IDs.
+  // Exclude the whole group from totals instead of guessing that one is correct.
+  for(const row of unique.values()){
+    const day=mailFinanceDay(row.received_at),amount=mailFinanceAmount(row.amount_cents);
+    if(row.kind!=='payout'||!day||amount===null||amount<0)continue;
+    const key=[row.platform,day,amount].join('|');const group=possible.get(key)||[];group.push(row.message_key);possible.set(key,group);
+  }
+  for(const group of possible.values())if(group.length>1)for(const id of group)dupes.add(id);
+  for(const row of unique.values()){
+    const day=mailFinanceDay(row.received_at), month=Number(day.slice(5,7))-1,m=months[month];if(!m)continue;
+    if(row.kind==='completed')m.completed++;
+    if(row.kind==='adjustment')m.adjustments++;
+    if(row.kind!=='payout'||!['turo','getaround'].includes(row.platform))continue;
+    const amount=mailFinanceAmount(row.amount_cents);m.count++;
+    if(amount===null||amount<0)m.unknown++;
+    else if(dupes.has(row.message_key))m.ambiguous++;
+    else m[row.platform]+=amount;
+  }
+  return {rows:[...unique.values()],dupes,months};
+}
+function mailFinanceHealth(value,now=Date.now()){
+  const time=Date.parse(value||'');if(!Number.isFinite(time))return {label:'Aucun passage enregistré',style:'badge-warn'};
+  const age=now-time;if(age< -60000||age>300000)return {label:'Dernier passage à vérifier',style:'badge-warn'};
+  return {label:'Dernier passage récent',style:'badge-ok'};
+}
+let financeRows=[],financeState=null,financeYear=null,financeHealth=null,financeError='',financeHealthError=false,financePartial=false,financeLoading=false,financeEpoch=0,financeFetched=0;
+function mailFinanceReset(){
+  financeEpoch++;financeRows=[];financeState=null;financeYear=null;financeHealth=null;financeError='';financeHealthError=false;financePartial=false;financeLoading=false;financeFetched=0;
+  for(const id of ['mailFinanceHealth','mailFinanceSummary','mailFinanceMonthly','mailFinanceRows','mailFinanceInfo'])document.getElementById(id)?.replaceChildren();
+}
+function mailFinanceRender(){
+  const health=document.getElementById('mailFinanceHealth'),summary=document.getElementById('mailFinanceSummary'),monthly=document.getElementById('mailFinanceMonthly'),journal=document.getElementById('mailFinanceRows'),info=document.getElementById('mailFinanceInfo');
+  if(!health||!summary||!monthly||!journal||!info)return;
+  if(!isCurrentState(financeState)||financeYear!==db.year){health.textContent='En attente de connexion ou de chargement.';summary.replaceChildren();monthly.replaceChildren();journal.replaceChildren();info.textContent='';return;}
+  const h=mailFinanceHealth(financeHealth);
+  health.innerHTML=financeHealthError?'Dernier passage Gmail indisponible.':financeHealth&&Number.isFinite(Date.parse(financeHealth))?'<span class="badge '+h.style+'">'+escapeHTML(h.label)+'</span> · '+escapeHTML(mailFinanceTimeFmt.format(new Date(financeHealth))):escapeHTML(h.label);
+  if(financeLoading&&!financeFetched){summary.textContent='Chargement…';monthly.replaceChildren();journal.replaceChildren();info.textContent='';return;}
+  if(financeError){summary.textContent='Journal indisponible. Actualisez pour réessayer.';monthly.replaceChildren();journal.replaceChildren();info.textContent=financeError;return;}
+  const a=mailFinanceAnalyze(financeRows),tot=a.months.reduce((x,m)=>({turo:x.turo+m.turo,getaround:x.getaround+m.getaround,count:x.count+m.count,unknown:x.unknown+m.unknown,ambiguous:x.ambiguous+m.ambiguous,adjustments:x.adjustments+m.adjustments,completed:x.completed+m.completed}),{turo:0,getaround:0,count:0,unknown:0,ambiguous:0,adjustments:0,completed:0});
+  const money=n=>escapeHTML(fmtEur(n/100)), displayTotal=(n)=>financePartial?'—':money(n);
+  summary.innerHTML='<div class="mail-finance-kpis"><div class="booking-stat"><span>Virements Getaround signalés</span><strong>'+displayTotal(tot.getaround)+'</strong></div><div class="booking-stat"><span>Virements Turo signalés</span><strong>'+displayTotal(tot.turo)+'</strong></div><div class="booking-stat"><span>Fins de location reçues</span><strong>'+tot.completed+'</strong></div><div class="booking-stat"><span>Ajustements à vérifier</span><strong>'+tot.adjustments+'</strong></div></div><p style="font-size:.87rem;color:var(--muted);margin:8px 0;"></p>';
+  // Use textContent for the explanatory note; no raw mailbox text enters HTML.
+  summary.querySelector('p').textContent=(financePartial?'Journal partiel : totaux désactivés. ':'')+tot.count+' message(s) de virement · '+tot.unknown+' montant(s) inconnu(s) · '+tot.ambiguous+' doublon(s) possible(s) exclus. Montants annoncés, non rapprochés avec le compte bancaire.';
+  monthly.innerHTML='<thead><tr><th>Mois du message</th><th>Turo</th><th>Getaround</th><th>Virements à vérifier</th><th>Ajustements</th></tr></thead><tbody>'+a.months.map((m,i)=>'<tr><td>'+escapeHTML(MOIS[i])+'</td><td>'+displayTotal(m.turo)+'</td><td>'+displayTotal(m.getaround)+'</td><td>'+(m.unknown+m.ambiguous)+'</td><td>'+m.adjustments+'</td></tr>').join('')+'</tbody>';
+  const mo=document.getElementById('mailFinanceMonth')?.value||'all',kind=document.getElementById('mailFinanceKind')?.value||'all',platform=document.getElementById('mailFinancePlatform')?.value||'all';
+  const visible=a.rows.filter(r=>(mo==='all'||Number(mailFinanceDay(r.received_at).slice(5,7))===Number(mo))&&(kind==='all'||r.kind===kind)&&(platform==='all'||r.platform===platform));
+  info.textContent=(financePartial?'Journal partiel, uniquement les derniers événements. ':'')+visible.length+' événement(s) · '+(visible.length>100?'100 premiers affichés ; filtrez pour affiner.':'');
+  if(!visible.length){journal.innerHTML='<p style="color:var(--muted);padding:10px;">Aucun événement pour ces filtres.</p>';return;}
+  journal.innerHTML=visible.slice(0,100).map(row=>{
+    const v=mailFinanceVehicle(row,db.vehicles,bookings()),amount=mailFinanceAmount(row.amount_cents),imported=mailFinanceImportStatus(row,db);
+    const status=imported==='imported'?'Référence déjà présente dans un import — ne pas ajouter au CA':imported==='unknown'?'Aucune trace d’import par référence — contrôle nécessaire':'Rapprochement par référence impossible';
+    const value=amount===null?'Montant non communiqué':fmtEur(amount/100);
+    const descriptor=row.kind==='payout'?'Virement signalé, non confirmé en banque':row.kind==='adjustment'?'Ajustement indiqué, pas un gain net':row.kind==='confirmed'||row.kind==='changed'?'Gain annoncé (si indiqué)':'Montant indiqué (si disponible)';
+    const date=mailFinanceDay(row.received_at)?mailFinanceTimeFmt.format(new Date(row.received_at)):'Date inconnue';
+    return '<article class="booking-item"><div><span class="booking-label '+escapeHTML(row.platform)+'">'+escapeHTML(bookingSources[row.platform]||'Plateforme')+'</span><span class="badge badge-ok">'+escapeHTML(mailFinanceKinds[row.kind]||'Événement')+'</span><strong>'+escapeHTML(v?bookingVehicleLabel(v.id,''):row.kind==='payout'?'Toutes locations : ventilation inconnue':row.plate||row.model||'Véhicule à rapprocher')+'</strong><p>'+escapeHTML(date)+(row.reference?' · Réf. '+escapeHTML(row.reference):'')+'</p><p>'+escapeHTML(descriptor)+' : <b>'+escapeHTML(value)+'</b></p><p>'+escapeHTML(status)+'</p>'+(a.dupes.has(row.message_key)?'<span class="badge badge-warn">Doublon possible — exclu du total</span>':'')+'</div></article>';
+  }).join('');
+}
+async function mailFinanceLoad(force=false){
+  const state=syncState,year=db.year;if(!sb||!isCurrentState(state)||!state.ready)return;
+  if(!force&&financeState===state&&financeYear===year&&(financeLoading||Date.now()-financeFetched<30000)){mailFinanceRender();return;}
+  if(financeState!==state||financeYear!==year){mailFinanceReset();}
+  const epoch=++financeEpoch;financeState=state;financeYear=year;financeLoading=true;financeError='';mailFinanceRender();
+  const valid=()=>epoch===financeEpoch&&isCurrentState(state)&&db.year===year;
+  try{
+    const h=await sb.from('mail_sync_health').select('last_success_at').eq('owner_id',state.uid).maybeSingle();
+    if(!valid())return;financeHealthError=!!h.error;financeHealth=h.error?null:h.data?.last_success_at||null;
+    const start=bookingUTC(year+'-01-01T00:00'),end=bookingUTC((year+1)+'-01-01T00:00'),all=[];let partial=false;
+    for(let offset=0;offset<2000;offset+=250){
+      const res=await sb.from('mail_sync_events').select('message_key,platform,kind,reference,plate,model,start_local,end_local,amount_cents,received_at').eq('owner_id',state.uid).gte('received_at',start).lt('received_at',end).order('received_at',{ascending:false}).order('message_key',{ascending:false}).range(offset,offset+249);
+      if(!valid())return;if(res.error||!Array.isArray(res.data))throw Error('journal');
+      all.push(...res.data);if(res.data.length<250)break;if(offset===1750)partial=true;
+    }
+    if(!valid())return;financeRows=all;financePartial=partial;financeFetched=Date.now();
+  }catch{if(valid()){financeRows=[];financeError='Impossible de charger les événements Gmail de cette année.';financeFetched=Date.now();}}
+  finally{if(valid()){financeLoading=false;mailFinanceRender();}}
+}
+
+setInterval(()=>{if((activeTabId==="dashboard"||activeTabId==="details")&&!document.hidden)void mailFinanceLoad();},30000);
+
 // ============================================================================
 // 11. DÉLÉGATION D'ÉVÉNEMENTS CENTRALISÉE (ROBUSTE CONTRE LES APOSTROPHES)
 // ============================================================================
@@ -3911,6 +4043,7 @@ document.addEventListener("click", (e) => {
   const act = actionEl.dataset.action;
 
   switch (act) {
+    case "mail-finance-refresh": void mailFinanceLoad(true); break;
     case "calendar-assist-toggle": calendarShowReviewed=!calendarShowReviewed; calendarAssistRender(); break;
     case "calendar-assist-confirm": calendarAssistConfirm(actionEl.dataset.taskKey,false); break;
     case "calendar-assist-undo": calendarAssistConfirm(actionEl.dataset.taskKey,true); break;
@@ -3966,6 +4099,7 @@ document.addEventListener("change", (e) => {
   const el = e.target;
   if (el.id === "bookingVehicleFilter") { bookingFilter=el.value; return renderBookingPlanning(); }
   if (el.id === "yearSelect") return changeYear(el.value);
+  if (["mailFinanceMonth","mailFinanceKind","mailFinancePlatform"].includes(el.id)) return mailFinanceRender();
   if (el.id === "filterDetailMonth" || el.id === "filterDetailVeh") return renderDetails();
   if (el.id === "depVehSelect") return renderDepenses();
   if (el.id === "depTousVeh") { depTousVehicules = el.checked; return renderDepenses(); }

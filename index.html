@@ -217,6 +217,14 @@
   .history-bar::after{content:"";position:absolute;left:50%;height:100%;border-left:1px solid #81909b}
   .history-bar i{position:absolute;height:100%;border-radius:2px;display:block}
   .profit-km-note{font-size:.84rem;color:var(--muted);margin:6px 0}
+  .cash-controls{display:flex;flex-wrap:wrap;align-items:end;gap:12px;margin:12px 0}
+  .cash-controls label{display:flex;flex:1 1 180px;flex-direction:column;gap:4px;min-width:0;font-size:.875rem;font-weight:600}
+  .cash-controls input,.cash-table input{width:100%;min-width:0;padding:8px;border:1px solid var(--border);border-radius:6px;font:inherit;background:#fff}
+  .cash-table{min-width:1250px}.cash-table th{white-space:normal;min-width:100px}.cash-table td{vertical-align:middle}
+  .cash-table td:first-child{white-space:nowrap;font-weight:600}.cash-table input{width:104px;text-align:right}
+  .cash-table input:invalid,.cash-controls input:invalid{border-color:#b91c1c}
+  .cash-table .cash-low{color:#b91c1c;font-weight:700;background:#fff1f2}.cash-table .cash-ok{color:#166534;font-weight:700}
+  .cash-due{min-width:170px;max-width:260px;white-space:normal;overflow-wrap:anywhere;font-size:.85rem}
   .acq-history{border:1px solid var(--border);border-radius:8px;padding:12px;margin:12px 0;background:#f8fafc}
   .acq-history-controls{display:flex;flex-wrap:wrap;gap:12px;align-items:end;margin:8px 0}
   .acq-history-controls label{display:flex;flex-direction:column;gap:4px;font-size:.875rem;font-weight:600;min-width:0;flex:1 1 180px}
@@ -728,6 +736,23 @@
         <p id="acqBreakEven" class="pro-note"></p>
       </div>
       <p class="pro-note">Hypothèse constante sur toute la durée, hors impôts, cotisations, financement, inflation et imprévus non provisionnés. La revente est estimée et intervient uniquement à la fin ; le délai de récupération de la mise l’exclut. Les jours loués peuvent être fractionnaires car il s’agit d’une moyenne.</p>
+    </div>
+    <div class="card" id="cashPanel">
+      <div class="pro-header"><div><h3>Prévisionnel de trésorerie à 12 mois</h3><span class="pro-note" id="cashPeriod"></span></div><button type="button" class="btn btn-outline" id="cashReset">Réinitialiser</button></div>
+      <p class="pro-note">Simulation non enregistrée. Saisissez votre solde bancaire estimé au début du premier mois ; les mouvements sont des hypothèses d’encaissement et de paiement, pas un relevé bancaire.</p>
+      <form id="cashForm" autocomplete="off">
+        <div class="cash-controls">
+          <label>Solde de départ (€)<input name="opening" type="number" step="0.01" min="-100000000" max="100000000" placeholder="À renseigner" required></label>
+          <label>Réserve minimale souhaitée (€)<input name="reserve" type="number" step="0.01" min="0" max="100000000" value="0" required></label>
+          <button type="button" class="btn btn-primary" id="cashHistoryApply" disabled>Charger la moyenne des 6 derniers mois clos</button>
+        </div>
+        <p id="cashHistoryNote" class="pro-note" role="status"></p><p id="cashApplied" class="pro-note" role="status"></p>
+      <p id="cashError" class="pro-note" role="status"></p>
+      <div id="cashOutput" hidden><div id="cashKpis" class="profit-kpis"></div><p id="cashAlert" role="status" class="pro-note"></p></div>
+        <div class="table-wrap"><table class="cash-table"><thead><tr><th>Mois</th><th>Réservé annoncé (€)*</th><th>Encaissements location (€)</th><th>Autres entrées (€)</th><th>Charges courantes (€)</th><th>Entretien prévu (€)</th><th>Autres sorties (€)</th><th>Flux net (€)</th><th>Solde fin (€)</th><th>Entretien à planifier</th></tr></thead><tbody id="cashRows"></tbody></table></div>
+        <p id="cashMaintenanceNote" class="pro-note"></p>
+      </form>
+      <p class="pro-note">* Gains confirmés annoncés, au prorata du mois de location, pas du virement ; ils ne sont jamais ajoutés automatiquement aux encaissements. Adaptez les dates de paiement et les montants. Les sorties ponctuelles (achat, emprunt, cotisations, fiscalité, réparations) sont à saisir manuellement, sans compter deux fois une dépense. Les échéances d’entretien n’ont pas de coût automatique.</p>
     </div>
     <div class="card">
       <h3>Scénario annuel achat / revente</h3>
@@ -3447,7 +3472,114 @@ document.getElementById('acqReset').addEventListener('click',()=>{resetAcquisiti
 document.getElementById('acqHistoryVehicle').addEventListener('change',()=>renderAcqHistory());
 document.getElementById('acqHistoryPeriod').addEventListener('change',()=>renderAcqHistory());
 document.getElementById('acqHistoryApply').addEventListener('click',applyAcqHistory);
+// Cash projection: all amounts are user assumptions; reservation indicators never enter the arithmetic.
+const cashFields=['rent','extraIn','running','maintenance','extraOut'];
+function cashMonths(today){
+  if(typeof today!=='string'||!/^20\d{2}-(0[1-9]|1[0-2])-\d{2}$/.test(today))return [];
+  const [y,m]=today.split('-').map(Number);
+  return Array.from({length:12},(_,i)=>{const d=new Date(Date.UTC(y,m+i,1));return d.toISOString().slice(0,7);});
+}
+function cashCents(value,negative=false){
+  return typeof value==='number'&&Number.isFinite(value)&&Math.abs(value)<=100000000&&(negative||value>=0)?Math.round(value*100):null;
+}
+function cashProjection(opening,reserve,rows){
+  const start=cashCents(opening,true),floor=cashCents(reserve);
+  if(start===null||floor===null||!Array.isArray(rows)||rows.length!==12)return null;
+  let balance=start,min=start,firstLow=start<floor?'opening':null,inflow=0,outflow=0;
+  const output=[];
+  for(const row of rows){
+    if(!row||!/^20\d{2}-(0[1-9]|1[0-2])$/.test(row.month))return null;
+    const values=cashFields.map(k=>cashCents(row[k]));if(values.some(x=>x===null))return null;
+    const incoming=values[0]+values[1],outgoing=values[2]+values[3]+values[4],net=incoming-outgoing;
+    balance+=net;inflow+=incoming;outflow+=outgoing;min=Math.min(min,balance);
+    const low=balance<floor;if(low&&firstLow===null)firstLow=row.month;
+    output.push({month:row.month,net,balance,low});
+  }
+  return {rows:output,start,floor,inflow,outflow,ending:balance,min,firstLow,headroom:balance-floor};
+}
+function cashHistorical(vehicles,monthly,today,line){
+  let rent=0,running=0,maintenance=0,covered=0,partial=0,missing=0,badFixed=0,active=0;
+  for(const v of vehicles||[]){
+    if(v.dateService&&v.dateService>today)continue;
+    active++;
+    const f=v.fraisFixes||{},fixed=[f.assurance??0,f.boitier??0,f.logiciel??0].map(Number);
+    if(fixed.some(n=>cashCents(n)===null)){badFixed++;continue;}
+    running+=fixed.reduce((a,b)=>a+b,0);
+    const h=acqHistory(v,monthly,today,6,line);
+    if(!h?.included.length){missing++;continue;}
+    covered++;if(h.included.length<6)partial++;
+    rent+=h.total.ca/h.included.length;running+=h.total.cleaning/h.included.length;maintenance+=h.total.maintenance/h.included.length;
+  }
+  const round=n=>Math.round(n*100)/100,values={rent:round(rent),running:round(running),maintenance:round(maintenance)};
+  return {active,covered,partial,missing,badFixed,values:covered&&!badFixed&&Object.values(values).every(n=>cashCents(n)!==null)?values:null};
+}
+let cashMonthList=[];
+function cashMonthLabel(ym){
+  const [y,m]=ym.split('-').map(Number);return MOIS[m-1]+' '+y;
+}
+function renderCashStructure(){
+  const body=document.getElementById('cashRows');if(!body)return;
+  const today=bookingToday(),months=cashMonths(today);
+  if(months.join(',')!==cashMonthList.join(',')||body.rows.length!==12){
+    cashMonthList=months;
+    const labels=['Encaissements location','Autres entrées','Charges courantes','Entretien prévu','Autres sorties'];
+    body.innerHTML=months.map(ym=>'<tr data-cash-month="'+ym+'"><td>'+escapeHTML(cashMonthLabel(ym))+'</td><td class="cash-booked">—</td>'+cashFields.map((k,i)=>'<td><input type="number" min="0" max="100000000" step="0.01" value="0" required data-cash-field="'+k+'" aria-label="'+labels[i]+' '+escapeHTML(cashMonthLabel(ym))+'"></td>').join('')+'<td class="cash-net">—</td><td class="cash-balance">—</td><td class="cash-due">—</td></tr>').join('');
+    document.getElementById('cashApplied').textContent='';
+  }
+  document.getElementById('cashPeriod').textContent=months.length?cashMonthLabel(months[0])+' à '+cashMonthLabel(months.at(-1)):'';
+  const vehicles=db.vehicles||[],idx=buildEntretiensIndex();
+  const h=cashHistorical(vehicles,db.mensuel,today,(v,y,m)=>getLigneMensuelle(v,y,m,idx));
+  document.getElementById('cashHistoryApply').disabled=!h.values;
+  document.getElementById('cashHistoryNote').textContent=h.active?('Historique : '+h.covered+'/'+h.active+' véhicule(s) en service avec mois exploitables ; '+h.partial+' couverture(s) partielle(s), '+h.missing+' sans mois exploitable, '+h.badFixed+' frais fixes invalides. '+(h.values?'Moyenne chargée uniquement sur demande. Les données manquantes peuvent biaiser les flux.':'Saisissez les hypothèses manuellement.')):'Aucun véhicule en service ; saisie manuelle.';
+  const indices=new Map(months.map(ym=>Number(ym.slice(0,4))).filter((y,i,a)=>a.indexOf(y)===i).map(y=>[y,bookingGainIndex(bookings(),vehicles,y)]));
+  const due=new Map(),overdue=[],kmOnly=[];
+  for(const v of vehicles){
+    for(const a of getAlertesVehicule(v)){
+      const label=(v.modele||'Véhicule')+' : '+(a.nom||'Entretien');
+      if(a.due&&a.due<months[0]+'-01')overdue.push(label);
+      else if(a.due){const ym=a.due.slice(0,7);if(!due.has(ym))due.set(ym,[]);due.get(ym).push(label);}
+      else if(a.kmDue!==null)kmOnly.push(label);
+    }
+  }
+  for(const tr of body.rows){const ym=tr.dataset.cashMonth,[y,m]=ym.split('-').map(Number),g=indices.get(y)?.totals[m-1];
+    tr.querySelector('.cash-booked').textContent=g?fmtEur((g.turo+g.getaround)/100)+(g.missing?' · '+g.missing+' sans montant':''):'—';
+    tr.querySelector('.cash-due').textContent=(due.get(ym)||[]).join(' ; ')||'—';
+  }
+  document.getElementById('cashMaintenanceNote').textContent=[overdue.length?'Échéances avant le début du prévisionnel : '+overdue.join(' ; '):'',kmOnly.length?'Échéances au kilométrage sans date prévisible : '+kmOnly.join(' ; '):'',Array.from(indices.values()).some(i=>i.duplicates)?'Références de réservation en double exclues des repères.':''].filter(Boolean).join(' · ');
+  renderCash();return h;
+}
+function renderCash(){
+  const form=document.getElementById('cashForm'),body=document.getElementById('cashRows');if(!form||!body)return;
+  const rows=Array.from(body.rows,tr=>({month:tr.dataset.cashMonth,...Object.fromEntries(Array.from(tr.querySelectorAll('[data-cash-field]'),e=>[e.dataset.cashField,e.valueAsNumber]))}));
+  const r=form.checkValidity()?cashProjection(form.elements.opening.valueAsNumber,form.elements.reserve.valueAsNumber,rows):null;
+  document.getElementById('cashOutput').hidden=!r;
+  document.getElementById('cashError').textContent=r?'':'Renseignez le solde de départ et des montants valides pour calculer la trésorerie.';
+  const eur=n=>fmtEur(n/100);
+  Array.from(body.rows).forEach((tr,i)=>{const x=r?.rows[i],net=tr.querySelector('.cash-net'),balance=tr.querySelector('.cash-balance');net.textContent=x?eur(x.net):'—';balance.textContent=x?eur(x.balance):'—';balance.className='cash-balance'+(x?(x.low?' cash-low':' cash-ok'):'');});
+  if(!r)return;
+  const kpi=(title,val,tone='')=>'<div class="pro-kpi '+tone+'"><span>'+title+'</span><strong>'+escapeHTML(eur(val))+'</strong></div>';
+  document.getElementById('cashKpis').innerHTML=[kpi('Encaissements estimés',r.inflow),kpi('Sorties estimées',r.outflow),kpi('Solde final estimé',r.ending,r.ending<r.floor?'negative':'positive'),kpi('Solde minimal (début / fin de mois)',r.min,r.min<r.floor?'negative':'positive'),kpi('Solde final moins réserve',r.headroom,r.headroom<0?'negative':'positive')].join('');
+  document.getElementById('cashAlert').textContent=r.firstLow==='opening'?'Alerte : solde de départ sous la réserve choisie.':r.firstLow?'Alerte : première fin de mois sous la réserve en '+cashMonthLabel(r.firstLow)+'.':'Aucune fin de mois sous la réserve dans cette simulation. Les variations en cours de mois ne sont pas modélisées.';
+}
+function applyCashHistory(){
+  const hasChanges=Array.from(document.querySelectorAll('#cashRows [data-cash-field]')).some(e=>['rent','running','maintenance'].includes(e.dataset.cashField)&&e.valueAsNumber!==0);
+  // Replacing assumptions is deliberate and never changes the underlying data.
+  if(hasChanges&&!window.confirm('Remplacer les hypothèses de location, charges courantes et entretien des 12 mois ? Les autres entrées et sorties restent inchangées.'))return;
+  const h=renderCashStructure();if(!h?.values)return;
+  for(const e of document.querySelectorAll('#cashRows [data-cash-field]'))if(Object.hasOwn(h.values,e.dataset.cashField))e.value=String(h.values[e.dataset.cashField]);
+  document.getElementById('cashApplied').textContent='Hypothèses chargées : '+h.covered+'/'+h.active+' véhicule(s) avec historique. Encaissements supposés au même rythme que le CA enregistré, à ajuster aux virements. Charges fixes configurées incluses pour les véhicules en service ; entretien moyen supposé payé chaque mois.';
+  renderCash();
+}
+function resetCash(restore=false){
+  const form=document.getElementById('cashForm');if(!form)return;form.reset();cashMonthList=[];document.getElementById('cashRows').replaceChildren();document.getElementById('cashHistoryNote').textContent='';document.getElementById('cashApplied').textContent='';document.getElementById('cashMaintenanceNote').textContent='';document.getElementById('cashPeriod').textContent='';document.getElementById('cashHistoryApply').disabled=true;document.getElementById('cashOutput').hidden=true;document.getElementById('cashKpis').replaceChildren();document.getElementById('cashAlert').textContent='';document.getElementById('cashError').textContent='';
+  if(restore)renderCashStructure();
+}
+document.getElementById('cashForm').addEventListener('input',renderCash);
+document.getElementById('cashForm').addEventListener('submit',e=>e.preventDefault());
+document.getElementById('cashHistoryApply').addEventListener('click',applyCashHistory);
+document.getElementById('cashReset').addEventListener('click',()=>resetCash(true));
 function renderRentabilite() {
+  renderCashStructure();
   renderAcqHistory(true);
   renderAcquisition();
   renderProfitability();
@@ -4127,7 +4259,7 @@ function renderBookingPlanning(){
   document.getElementById('bookingList').innerHTML=visible.length?visible.map(r=>`<article class="booking-item ${ids.has(r.id)?'conflict':''} ${r.status==='cancelled'?'cancelled':''}"><div><span class="booking-label ${r.platform}">${escapeHTML(bookingSources[r.platform])}</span> <span class="badge ${ids.has(r.id)?'badge-danger':r.status==='cancelled'?'badge-warn':'badge-ok'}">${ids.has(r.id)?'Conflit':escapeHTML(bookingStatusText(r))}</span><strong>${escapeHTML(bookingVehicleLabel(r.vehicleId,r.vehicleLabel))}</strong><p>${escapeHTML(bookingHuman.format(new Date(r.start)))} – ${escapeHTML(bookingHuman.format(new Date(r.end)))}</p>${r.reference?`<p>Réf. ${escapeHTML(r.reference)}</p>`:''}${r.platform!=='manual'&&r.status==='confirmed'?`<p>Gain annoncé : ${escapeHTML(bookingGainDisplay(r.gainCents))}</p>`:''}</div><button class="btn btn-outline" data-action="booking-edit" data-booking-id="${escapeHTML(r.id)}">Modifier</button></article>`).join(''):'<p style="color:var(--muted);">Aucun créneau sur cette semaine.</p>';
 }
 function bookingNavigate(delta){bookingWeekStart=delta===0?bookingMonday(bookingToday()):bookingDatePlus(bookingWeekStart,delta*7);renderBookingPlanning();}
-function bookingReset(){if(typeof resetAcquisition==="function")resetAcquisition();if(typeof pushReset==="function")pushReset();maintenanceClose();proReset();bookingClose();bookingEmailClose();bookingInboxReset();mailFinanceReset();calendarAssistReset();bookingFilter='all';bookingWeekStart=bookingMonday(bookingToday());}
+function bookingReset(){if(typeof resetCash==="function")resetCash();if(typeof resetAcquisition==="function")resetAcquisition();if(typeof pushReset==="function")pushReset();maintenanceClose();proReset();bookingClose();bookingEmailClose();bookingInboxReset();mailFinanceReset();calendarAssistReset();bookingFilter='all';bookingWeekStart=bookingMonday(bookingToday());}
 document.getElementById('bookingForm').addEventListener('submit',bookingSave);
 document.getElementById('bookingForm').addEventListener('change',e=>{if(!['bookingAcknowledge','bookingEmailReviewConfirmed'].includes(e.target.id)){document.getElementById('bookingEmailReviewConfirmed').checked=false;document.getElementById('bookingAcknowledge').checked=false;document.getElementById('bookingConfirmConflict').style.display='none';bookingSetError('');}});
 

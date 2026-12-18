@@ -1,0 +1,13 @@
+const {readFileSync}=require('node:fs'),vm=require('node:vm'),assert=require('node:assert/strict'),{test}=require('node:test');
+const h=readFileSync(__dirname+'/../index.html','utf8'),ctx=vm.createContext({});
+vm.runInContext(h.slice(h.indexOf('function profitMetrics('),h.indexOf('let profitYear=')),ctx);
+const v={id:'a',kmInitial:90000,kmTrips:{TURO_123:100,GA_456:300,GA_orphan:9000}},w={id:'b',kmTrips:{}},k='2026-12_a';
+const monthly={[k]:{}},imports={turo:{2026:{'123#1':{key:k},'123#2':{key:k}}},ga:{2026:{'456|2026-12-01|100|1':{key:k},'456|2026-12-01|20|1':{key:k}}}};
+const line=()=>({caTuro:300,caGA:200,caTotal:500,chargesTotal:100,assurance:50,entretien:30,nettoyage:20,boitierLogiciel:0,joursLoues:5,joursDispo:30});
+const idx=(vs=[v],im=imports,m=monthly)=>ctx.profitKmIndex(vs,im,m);
+test('same rental lines counted once, no odometer or orphan logs',()=>{let x=idx().get(k);assert.equal(x.km,400);assert.equal(x.known,2);assert.equal(x.missing,0);let r=ctx.profitKmPeriod(v,2026,'11',line,idx());assert.equal(r.costKm,.25);assert.equal(r.caKm,1.25);assert.equal(r.netKm,1);});
+test('same reference across months excluded',()=>{let im=structuredClone(imports);im.turo[2026]['123#3']={key:'2026-11_a'};let x=idx([v],im,{...monthly,'2026-11_a':{}});assert.equal(x.get(k).km,300);assert.equal(x.get(k).ambiguous,1);assert.equal(ctx.profitKmPeriod(v,2026,'11',line,x).costKm,null);});
+test('same distance reference on other vehicle excluded',()=>{let x=idx([v,{...w,kmTrips:{TURO_123:100}}]);assert.equal(x.get(k).km,300);assert.equal(x.get(k).ambiguous,1);});
+test('missing km and untracked revenue suppress ratios',()=>{let x=idx([{...v,kmTrips:{GA_456:300}}]);assert.equal(x.get(k).missing,1);assert.equal(ctx.profitKmPeriod(v,2026,'11',line,x).costKm,null);assert.equal(ctx.profitKmPeriod(v,2026,'11',line,new Map()).uncovered,1);});
+test('no rentals, no division by zero',()=>{let r=ctx.profitKmPeriod(w,2026,'11',()=>({...line(),caTuro:0,caGA:0,caTotal:0,joursLoues:0}),new Map());assert.equal(r.costKm,null);assert.equal(r.uncovered,0);});
+test('history 12 months, no mixing of reserved money',()=>{let x=ctx.profitHistoryRows([v],2026,(v,y,m)=>m===11?line():({...line(),caTuro:0,caGA:0,caTotal:0,joursLoues:0}),idx(),{map:new Map([['a:11',{turo:22162,getaround:0,missing:0}]])});assert.equal(x.length,12);assert.equal(x[11].net,400);assert.equal(x[11].reserved,22162);assert.equal(x[11].costKm,.25);assert.equal(x[0].costKm,null);});

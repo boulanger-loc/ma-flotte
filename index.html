@@ -207,6 +207,16 @@
   .profit-bar span{min-width:0}
   .profit-vehicle dl{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:7px 8px;font-size:.88rem;margin:12px 0}
   .profit-vehicle dt,.profit-vehicle dd{margin:0}.profit-vehicle dd{text-align:right;font-variant-numeric:tabular-nums;font-weight:600}
+  .history-legend{display:flex;flex-wrap:wrap;gap:14px;font-size:.85rem;color:var(--muted);margin:10px 0}
+  .history-legend i{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:4px}
+  .history-positive{background:#2e7559}.history-negative{background:#c44747}
+  .profit-history-table{min-width:720px}
+  .profit-history-table th,.profit-history-table td{text-align:right;font-size:.88rem;white-space:nowrap}
+  .profit-history-table th:first-child,.profit-history-table td:first-child{text-align:left}
+  .history-bar{position:relative;display:block;width:130px;height:15px;margin-left:auto;background:#edf1f4;border-radius:3px}
+  .history-bar::after{content:"";position:absolute;left:50%;height:100%;border-left:1px solid #81909b}
+  .history-bar i{position:absolute;height:100%;border-radius:2px;display:block}
+  .profit-km-note{font-size:.84rem;color:var(--muted);margin:6px 0}
   .profit-reserved{border-top:1px solid var(--border);padding-top:10px;margin-top:8px;color:#2457a5;font-size:.9rem}
   @media(max-width:600px){.profit-controls{width:100%}.profit-controls label{flex:1;min-width:130px}.profit-vehicle{padding:10px}}
 
@@ -655,6 +665,13 @@
       <div id="profitKpis" class="profit-kpis"></div>
       <div id="profitVehicles" class="profit-vehicles"></div>
       <p id="profitWarnings" class="pro-note" role="status"></p>
+      <p class="pro-note">Kilomètres issus des exports, affectés au mois de départ de la location (pas au mois de retour). Les ratios sont indicatifs : ils ne couvrent que les km de location identifiables, hors déplacements non importés et coûts non saisis.</p>
+    </div>
+    <div class="card" id="profitHistory">
+      <div class="pro-header"><div><h3>Évolution mensuelle</h3><span class="pro-note" id="profitHistoryPeriod"></span></div><div class="profit-controls"><label>Véhicule <select id="profitHistoryVehicle"><option value="">Tous les véhicules</option></select></label></div></div>
+      <p class="pro-note">Résultat d’exploitation enregistré, hors gains réservés. Les mois futurs peuvent déjà inclure des charges fixes. * Km partiels : ratios masqués.</p>
+      <div class="history-legend"><span><i class="history-positive"></i> Résultat positif</span><span><i class="history-negative"></i> Résultat négatif</span></div>
+      <div class="table-wrap"><table id="profitHistoryTable" class="profit-history-table"></table></div>
     </div>
     <div class="card">
       <h3>Scénario annuel achat / revente</h3>
@@ -3174,7 +3191,77 @@ function profitMetrics(vehicles,year,period,line,gains){
   for(const r of rows){for(const k of fields)total[k]+=r[k];total.inconsistent||=r.inconsistent;}
   return {rows,total:finalize(total)};
 }
-let profitYear=null,profitMonth='all',profitSort='net';
+// Import records identify the departure month. Group all years/platform rows
+// before counting; multiple invoice lines for one trip are not separate trips.
+function profitKmIndex(vehicles,imports,monthly){
+  const known=new Map(vehicles.map(v=>[v.id,v])), groups=new Map(),index=new Map();
+  const bucket=key=>{if(!index.has(key))index.set(key,{km:0,known:0,missing:0,ambiguous:0,turo:0,ga:0});return index.get(key);};
+  for(const source of ['turo','ga'])for(const [year,entries] of Object.entries(imports?.[source]||{})){
+    for(const [id,entry] of Object.entries(entries||{})){
+      const key=entry?.key,match=typeof key==='string'&&key.match(/^(\d{4})-(0[1-9]|1[0-2])_(.+)$/);
+      if(!match||match[1]!==year||!known.has(match[3])||!Object.hasOwn(monthly||{},key))continue;
+      const ref=source==='turo'?id.match(/^(.+)#\d+$/)?.[1]:id.includes('|')?id.split('|')[0]:null;
+      if(!ref){bucket(key).ambiguous++;continue;}
+      const groupKey=JSON.stringify([source,ref]);if(!groups.has(groupKey))groups.set(groupKey,{source,ref,keys:new Set()});groups.get(groupKey).keys.add(key);
+    }
+  }
+  for(const {source,ref,keys} of groups.values()){
+    const kmKey=(source==='turo'?'TURO_':'GA_')+ref;
+    // A reference appearing under multiple vehicles/months is ambiguous, including stale km logs on another vehicle.
+    const logged=vehicles.filter(v=>Object.hasOwn(v.kmTrips||{},kmKey));
+    if(keys.size!==1||logged.length>1){for(const key of keys)bucket(key).ambiguous++;continue;}
+    const key=[...keys][0],v=known.get(key.slice(8)),r=bucket(key);
+    r[source]++;
+    const km=v.kmTrips?.[kmKey];
+    if(typeof km!=='number'||!Number.isFinite(km)||km<=0||km>1000000||logged.length!==1){r.missing++;continue;}
+    r.km+=km;r.known++;
+  }
+  return index;
+}
+function profitKmPeriod(v,year,period,line,index){
+  const months=period==='all'?Array.from({length:12},(_,i)=>i):[Number(period)].filter(i=>Number.isInteger(i)&&i>=0&&i<12);
+  const a={km:0,known:0,missing:0,ambiguous:0,uncovered:0,charges:0,ca:0};
+  for(const m of months){
+    const l=line(v,year,m),r=index.get(year+'-'+String(m+1).padStart(2,'0')+'_'+v.id);
+    a.charges+=l.chargesTotal;a.ca+=l.caTotal;
+    if(r){for(const k of ['km','known','missing','ambiguous'])a[k]+=r[k];}
+    if((l.caTuro!==0&&!r?.turo)||(l.caGA!==0&&!r?.ga)||(l.joursLoues>0&&!r?.known))a.uncovered++;
+  }
+  a.complete=a.km>0&&!a.missing&&!a.ambiguous&&!a.uncovered;
+  a.costKm=a.complete?a.charges/a.km:null;a.caKm=a.complete?a.ca/a.km:null;
+  a.netKm=a.complete?(a.ca-a.charges)/a.km:null;
+  return a;
+}
+function profitHistoryRows(vehicles,year,line,kmIndex,gains){
+  return Array.from({length:12},(_,m)=>{
+    const total=profitMetrics(vehicles,year,String(m),line,gains).total;
+    const km=vehicles.map(v=>profitKmPeriod(v,year,String(m),line,kmIndex));
+    const distance=km.reduce((a,r)=>a+r.km,0);
+    // A vehicle without recorded trips/revenue contributes charges but does not make
+    // a known fleet distance incomplete; incomplete active mileage does.
+    const issues=km.some(r=>r.missing||r.ambiguous||r.uncovered);
+    return {month:m,...total,km:distance,kmIncomplete:issues,costKm:distance>0&&!issues?total.charges/distance:null};
+  });
+}
+let profitYear=null,profitMonth='all',profitSort='net',profitHistoryVehicle='';
+function renderProfitHistory(idx,gains,kmIndex){
+  const sel=document.getElementById('profitHistoryVehicle'),year=db.year;
+  if(!db.vehicles.some(v=>v.id===profitHistoryVehicle))profitHistoryVehicle='';
+  sel.replaceChildren();const all=document.createElement('option');all.value='';all.textContent='Tous les véhicules';sel.append(all);
+  for(const v of db.vehicles){const o=document.createElement('option');o.value=v.id;o.textContent=(v.modele||'Véhicule')+' · '+(v.immat||'Sans plaque');sel.append(o);}
+  sel.value=profitHistoryVehicle;
+  const vehicles=profitHistoryVehicle?db.vehicles.filter(v=>v.id===profitHistoryVehicle):db.vehicles;
+  const rows=profitHistoryRows(vehicles,year,(v,y,m)=>getLigneMensuelle(v,y,m,idx),kmIndex,gains);
+  const max=Math.max(1,...rows.map(r=>Math.abs(r.net))),money=n=>n===null?'—':escapeHTML(fmtEur(n));
+  const integer=n=>escapeHTML(new Intl.NumberFormat('fr-FR',{maximumFractionDigits:1}).format(n));
+  document.getElementById('profitHistoryPeriod').textContent=String(year);
+  document.getElementById('profitHistoryTable').innerHTML='<thead><tr><th>Mois</th><th>CA</th><th>Charges</th><th>Résultat</th><th>Évolution</th><th>Km importés</th><th>Charges/km</th><th>Réservé</th></tr></thead><tbody>'+rows.map(r=>{
+    const w=50*Math.abs(r.net)/max,left=r.net<0?50-w:50;
+    return '<tr><td>'+escapeHTML(MOIS[r.month])+'</td><td>'+money(r.ca)+'</td><td>'+money(r.charges)+'</td><td><b>'+money(r.net)+'</b></td><td><span class="history-bar" aria-hidden="true"><i class="'+(r.net<0?'history-negative':'history-positive')+'" style="left:'+left.toFixed(2)+'%;width:'+w.toFixed(2)+'%"></i></span></td><td>'+(r.km>0?integer(r.km)+(r.kmIncomplete?' *':''):'—')+'</td><td>'+money(r.costKm)+'</td><td>'+money(r.reserved/100)+'</td></tr>';
+  }).join('')+'</tbody>';
+}
+document.getElementById('profitHistoryVehicle').addEventListener('change',e=>{profitHistoryVehicle=e.target.value;renderProfitability();});
+
 function renderProfitability(){
   const root=document.getElementById('profitabilityPanel');if(!root)return;
   const year=db.year;
@@ -3185,19 +3272,22 @@ function renderProfitability(){
   document.getElementById('profitPeriod').textContent=(profitMonth==='all'?'Année entière':MOIS[Number(profitMonth)])+' '+year;
   const idx=buildEntretiensIndex(),gains=bookingGainIndex(bookings(),db.vehicles,year),{rows,total}=profitMetrics(db.vehicles,year,profitMonth,(v,y,m)=>getLigneMensuelle(v,y,m,idx),gains);
   const money=n=>n===null?'—':escapeHTML(fmtEur(n)),pct=n=>n===null?'—':escapeHTML(fmtPct(n)),tone=n=>n<0?'negative':'positive';
+  const kmIndex=profitKmIndex(db.vehicles,db.imports,db.mensuel),kmLine=(v,y,m)=>getLigneMensuelle(v,y,m,idx);
   const kpi=(title,value,cls='')=>'<div class="pro-kpi '+cls+'"><span>'+title+'</span><strong>'+value+'</strong></div>';
   document.getElementById('profitKpis').innerHTML=[kpi('CA enregistré',money(total.ca)),kpi('Charges suivies',money(total.charges)),kpi('Résultat exploitation',money(total.net),tone(total.net)),kpi('Marge exploitation',pct(total.margin)),kpi('Gains réservés',money(total.reserved/100),'forecast')].join('');
   const key=['net','ca','margin','occ'].includes(profitSort)?profitSort:'net';
   rows.sort((a,b)=>(b[key]??-Infinity)-(a[key]??-Infinity)||String(a.vehicle.modele||'').localeCompare(String(b.vehicle.modele||''),'fr'));
   document.getElementById('profitVehicles').innerHTML=rows.length?rows.map(r=>{
     const v=r.vehicle,label=escapeHTML(v.modele||'Véhicule'),plate=escapeHTML(v.immat||'Sans plaque');
+    const km=profitKmPeriod(v,year,profitMonth,kmLine,kmIndex),kmText=km.km>0?escapeHTML(new Intl.NumberFormat('fr-FR',{maximumFractionDigits:1}).format(km.km))+' km':'—';
     const turoShare=r.turo>=0&&r.ga>=0&&r.ca>0?r.turo/r.ca:null;
     const metric=(name,value)=>'<dt>'+name+'</dt><dd>'+value+'</dd>';
     return '<article class="profit-vehicle"><div class="profit-vehicle-head"><div><h4>'+label+'</h4><small>'+plate+'</small></div><div><small>Résultat d’exploitation</small><strong class="'+tone(r.net)+'">'+money(r.net)+'</strong></div></div><div class="profit-split"><div><small>Turo</small><b>'+money(r.turo)+'</b></div><div><small>Getaround</small><b>'+money(r.ga)+'</b></div></div>'+
       (turoShare===null?'':'<div class="profit-bar" aria-hidden="true"><span style="width:'+(turoShare*100).toFixed(2)+'%;background:#7452ac"></span><span style="width:'+((1-turoShare)*100).toFixed(2)+'%;background:#3985ce"></span></div>')+
-      '<dl>'+metric('CA total',money(r.ca))+metric('Assurance',money(r.assurance))+metric('Entretien',money(r.entretien))+metric('Nettoyage',money(r.nettoyage))+metric('Boîtier et logiciel',money(r.boitierLogiciel))+metric('Charges totales',money(r.charges))+metric('Marge d’exploitation',pct(r.margin))+metric('Occupation déclarée',r.inconsistent?'À vérifier':pct(r.occ))+metric('Jours loués / disponibles',escapeHTML(r.rented+' / '+r.available))+metric('CA par jour loué',money(r.daily))+metric('Charges par jour loué',money(r.costDay))+'</dl><div class="profit-reserved">Gains réservés (séparés du CA) : <b>'+money(r.reserved/100)+'</b>'+(r.missing?' · '+r.missing+' montant(s) manquant(s) dans la période':'')+'</div></article>';
+      '<dl>'+metric('CA total',money(r.ca))+metric('Assurance',money(r.assurance))+metric('Entretien',money(r.entretien))+metric('Nettoyage',money(r.nettoyage))+metric('Boîtier et logiciel',money(r.boitierLogiciel))+metric('Charges totales',money(r.charges))+metric('Marge d’exploitation',pct(r.margin))+metric('Occupation déclarée',r.inconsistent?'À vérifier':pct(r.occ))+metric('Jours loués / disponibles',escapeHTML(r.rented+' / '+r.available))+metric('CA par jour loué',money(r.daily))+metric('Charges par jour loué',money(r.costDay))+metric('Km de location importés',kmText)+metric('Charges / km importé',money(km.costKm))+metric('CA / km importé',money(km.caKm))+metric('Résultat / km importé',money(km.netKm))+'</dl><p class="profit-km-note">'+(km.complete?km.known+' location(s) avec km importés. Ratio indicatif.':km.known+' avec km · '+km.missing+' sans km · '+km.ambiguous+' ambiguë(s) · '+km.uncovered+' mois à vérifier. Ratios indisponibles.')+'</p><div class="profit-reserved">Gains réservés (séparés du CA) : <b>'+money(r.reserved/100)+'</b>'+(r.missing?' · '+r.missing+' montant(s) manquant(s) dans la période':'')+'</div></article>';
   }).join(''):'<p class="pro-note">Ajoutez un véhicule pour comparer ses résultats.</p>';
   document.getElementById('profitWarnings').textContent=[total.inconsistent?'Occupation incohérente : contrôlez les jours loués et disponibles. Indicateurs journaliers concernés masqués.':'',gains.duplicates?'Références de réservation en double exclues des gains réservés sur l’année.':'', 'Les charges fixes de la période sélectionnée peuvent inclure des mois futurs ; les gains réservés ne constituent pas un revenu supplémentaire.'].filter(Boolean).join(' ');
+  renderProfitHistory(idx,gains,kmIndex);
 }
 document.getElementById('profitMonth').addEventListener('change',e=>{profitMonth=e.target.value;renderProfitability();});
 document.getElementById('profitSort').addEventListener('change',e=>{profitSort=e.target.value;renderProfitability();});

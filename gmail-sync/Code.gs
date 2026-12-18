@@ -17,9 +17,23 @@ function postFlotte(payload){
   const r=UrlFetchApp.fetch(FLOTTE_URL,{method:'post',contentType:'application/json',headers:{'X-Flotte-Token':token},payload:JSON.stringify(payload),muteHttpExceptions:true,followRedirects:false});
   if(r.getResponseCode()!==200)throw Error('Réception Supabase indisponible : HTTP '+r.getResponseCode());
 }
+function decodeFlotteBody(data){
+  // The advanced Gmail service may provide bytes or a base64url string.
+  if(Array.isArray(data)){
+    if(!data.every(x=>Number.isInteger(x)&&x>=-128&&x<=255))throw Error('Corps Gmail : tableau non valide.');
+    return Utilities.newBlob(data.map(x=>x>127?x-256:x)).getDataAsString('UTF-8');
+  }
+  if(typeof data!=='string')throw Error('Corps Gmail : type non pris en charge ('+typeof data+').');
+  const s=data.replace(/\s/g,'').replace(/-/g,'+').replace(/_/g,'/').replace(/=+$/,'');
+  if(!/^[A-Za-z0-9+/]*$/.test(s)||s.length%4===1)throw Error('Corps Gmail : encodage base64 invalide (longueur '+s.length+').');
+  const alphabet='ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
+  const bytes=[];let acc=0,bits=0;
+  for(const c of s){acc=(acc<<6)|alphabet.indexOf(c);bits+=6;if(bits>=8){bits-=8;const b=(acc>>bits)&255;bytes.push(b>127?b-256:b);}}
+  return Utilities.newBlob(bytes).getDataAsString('UTF-8');
+}
 function mailText(payload){
   if(!payload)return '';
-  if(payload.mimeType==='text/plain'&&payload.body&&payload.body.data){return Utilities.newBlob(Utilities.base64DecodeWebSafe(payload.body.data)).getDataAsString('UTF-8');}
+  if(payload.mimeType==='text/plain'&&payload.body&&payload.body.data){return decodeFlotteBody(payload.body.data);}
   for(const part of payload.parts||[]){const result=mailText(part);if(result)return result;}
   return '';
 }
